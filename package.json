@@ -58,7 +58,8 @@
         "webpack-cli": "^4.7.2",
         "webpack-inject-plugin": "^1.5.5",
         "worker-loader": "^3.0.8",
-        "xmldom": "^0.6.0"
+        "xmldom": "^0.6.0",
+        "yaml": "^2.9.1"
     },
     "dependencies": {
         "pako": "^2.1.0"
