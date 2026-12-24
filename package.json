@@ -8,7 +8,9 @@
         "dev": "export NODE_ENV=development && npm run build",
         "build": "webpack",
         "dev-es": "node ./esbuild.config.mjs",
-        "build-es": "node ./esbuild.config.mjs production"
+        "build-es": "node ./esbuild.config.mjs production",
+        "pretest": "node test/bundle.mjs",
+        "test": "node --test \"test/*.test.mjs\""
     },
     "keywords": [],
     "license": "MIT",
