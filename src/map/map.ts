@@ -693,6 +693,19 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
             this.controller.addShape(shape);
         }
     }
+    /** Shows the circles and drawings of another view of this map instead of the own ones. */
+    replaceDrawings({ overlays, shapes }: SavedMapData) {
+        const old = this.overlays.filter(({ mutable }) => mutable);
+        old.forEach((overlay) => overlay.remove());
+        this.overlays = this.overlays.filter((o) => !old.includes(o));
+        this.addOverlay(...overlays);
+
+        this.controller.flatShapes.forEach((shape) => shape.takeDown());
+        Object.keys(this.controller.shapes).forEach((type) => {
+            this.controller.shapes[type] = [];
+        });
+        this.addShapes(...shapes);
+    }
     buildControls() {
         if (this.options.noUI) return;
         if (this.options.hasAdditional) {
@@ -765,7 +778,8 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     updateLockState(state: boolean): void {
         this.options.lock = state;
 
-        this.lockControl.setState(this.options.lock);
+        // there is none with `noUI`
+        this.lockControl?.setState(this.options.lock);
         this.trigger("lock");
     }
 
@@ -1012,14 +1026,8 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                     });
                 });
                 menu.addItem((item) => {
-                    item.setTitle(t("Convert to Code Block")).onClick(
-                        async () => {
-                            overlay.mutable = false;
-
-                            this.trigger("create-immutable-layer", overlay);
-
-                            this.trigger("should-save");
-                        }
+                    item.setTitle(t("Convert to Code Block")).onClick(() =>
+                        this.trigger("create-immutable-layer", overlay)
                     );
                 });
                 menu.addItem((item) => {
@@ -1320,6 +1328,24 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     }
     unregisterScope() {
         this.plugin.app.keymap.popScope(this.escapeScope);
+    }
+
+    /** The markers of a type that got another name in the settings keep it, with the group they are drawn in. */
+    renameMarkerType(from: string, to: string) {
+        this.mapLayers.forEach(({ markers, overlays }) =>
+            [markers, overlays].forEach((groups) => {
+                if (!groups[from]) return;
+                groups[to] = groups[from];
+                delete groups[from];
+            })
+        );
+        if (this.displaying.has(from)) {
+            this.displaying.set(to, this.displaying.get(from));
+            this.displaying.delete(from);
+        }
+        this.markers
+            .filter(({ type }) => type == from)
+            .forEach((marker) => (marker.type = to));
     }
 
     updateMarkerIcons() {

@@ -164,9 +164,7 @@ test("renaming a type renames it in all saved maps", async () => {
     assert.deepEqual(mapMarkers.map((m) => m.markers.map((x) => x.type)), [["town", "default"], ["town"]]);
 });
 
-test("renaming a type keeps the type of markers on an open map", {
-    todo: "BUG MB-4: the markers of open maps become default markers, and are saved like that"
-}, async () => {
+test("renaming a type keeps the type of markers on an open map", async () => {
     const vault = await vaultWith([marker("a", [1, 1], { type: "city" })]);
     await vault.open("Map.md");
     const dialog = await typeDialog(vault, "city");

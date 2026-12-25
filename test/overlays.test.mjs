@@ -105,9 +105,7 @@ test("a circle without a unit is in meters, as the README says", {
     assert.deepEqual(radii(map), [500]);
 });
 
-test("the text of a circle is shown as text, not run as HTML", {
-    todo: "BUG MB-9: descriptions of circles and names of layers are inserted as HTML"
-}, async () => {
+test("the text of a circle is shown as text, not run as HTML", async () => {
     const { map } = await openMap({}, "overlay: [red, [51, 11], 5 km, '<img src=\"x\" onerror=\"alert(1)\">']");
     await fire(map.overlays[0], "mouseover", [51, 11]);
     const shown = map.overlays[0].popup.leafletInstance.getElement();

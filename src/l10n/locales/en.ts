@@ -252,6 +252,8 @@ export default {
         "This marker cannot be edited because it was defined in the code block.",
     "This overlay cannot be edited because it was defined in the code block.":
         "This overlay cannot be edited because it was defined in the code block.",
+    "The code block of this map could not be changed. Nothing was converted.":
+        "The code block of this map could not be changed. Nothing was converted.",
     "Edit Marker": "Edit Marker",
     "Convert to Code Block": "Convert to Code Block",
     "Leaflet: Could not create icon for %1 - does this type exist in settings?":

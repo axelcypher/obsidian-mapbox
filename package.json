@@ -1,6 +1,6 @@
 {
     "name": "axlc-mapbox-revamped",
-    "version": "7.1.0",
+    "version": "7.1.1",
     "private": true,
     "description": "Interactive maps inside your notes. Private revamp of Leaflet by Jeremy Valentine.",
     "main": "main.js",

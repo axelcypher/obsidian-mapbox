@@ -283,6 +283,10 @@ declare abstract class BaseMap /* <
     registerScope(): void;
     remove(): void;
     removeMarker(marker: Marker): void;
+    renameMarkerType(from: string, to: string): void;
+    replaceDrawings(
+        drawings: Pick<SavedMapData, "overlays" | "shapes">
+    ): void;
     resetZoom(): void;
     unregisterScope(): void;
     abstract setInitialCoords(coords: [number, number]): void;

@@ -59,6 +59,11 @@ export class Component {
         if (this.#loaded) child.load();
         return child;
     }
+    removeChild(child) {
+        this.#children = this.#children.filter((c) => c !== child);
+        child.unload();
+        return child;
+    }
     register(callback) {
         this.#cleanup.push(callback);
     }
@@ -194,6 +199,16 @@ export class Vault extends Events {
     async modify(file, data) {
         await this.adapter.write(file.path, data);
         this.app.metadataCache.trigger("changed", file);
+    }
+    #processing = Promise.resolve();
+    /** One change after the other, each one gets what the one before has written. */
+    async process(file, change) {
+        const next = async () => {
+            const data = change(await this.read(file));
+            await this.modify(file, data);
+            return data;
+        };
+        return (this.#processing = this.#processing.then(next, next));
     }
     async rename(file, path) {
         const old = file.path;

@@ -128,14 +128,14 @@ export class Overlay extends Layer<L.Circle> {
             })
             .on("mouseover", (evt: L.LeafletMouseEvent) => {
                 L.DomEvent.stopPropagation(evt);
-                this.popup.open(this.description);
+                this.popup.open(createSpan({ text: this.description }));
             })
             .on("click", (evt: L.LeafletMouseEvent) => {
                 if (evt.originalEvent.getModifierState(MODIFIER_KEY)) {
                     this.focus();
                     return;
                 }
-                this.popup.open(this.description);
+                this.popup.open(createSpan({ text: this.description }));
             });
 
         if (this.marker) {
@@ -198,14 +198,11 @@ export class Overlay extends Layer<L.Circle> {
         };
     }
 
-    toCodeBlockProperties() {
-        return [
-            `[${this.color}`,
-            `[${this.latlng.lat},${this.latlng.lng}]`,
-            `${formatNumber(this.data.radius, DISTANCE_DECIMALS)} ${
-                this.data.unit
-            }`,
-            `${this.description}]`
-        ];
+    /** As JSON, which is YAML as well: a color like #ff8800 or a comma in the description would be misread otherwise. */
+    toCodeBlock() {
+        const { radius, unit, desc } = this.data;
+        const properties = [this.color, this.loc, `${radius} ${unit ?? "m"}`];
+        if (desc) properties.push(desc);
+        return JSON.stringify(properties);
     }
 }

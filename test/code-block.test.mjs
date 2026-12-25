@@ -16,7 +16,8 @@ import {
     settle,
     shownCircles,
     shownMarkers,
-    start
+    start,
+    utils
 } from "./helpers.mjs";
 
 const TO_CODE_BLOCK = "Convert to Code Block";
@@ -163,7 +164,6 @@ test("objects of the code block and of notes are never written to data.json", as
 
 // --- the note could not be written ---
 
-const LOST = "BUG MB-5: the marker is deleted from data.json before it is in the note";
 /** Converts the only marker; `meanwhile` happens before the note is left. Returns where the marker is afterwards. */
 async function whereIsIt(note, meanwhile = () => {}) {
     const vault = await vaultWith(note, { markers: [marker("a", [51, 11], { link: "Note" })] });
@@ -174,22 +174,22 @@ async function whereIsIt(note, meanwhile = () => {}) {
     const again = await vault.restart();
     return shownMarkers((await again.open("Map.md")).map);
 }
-test("a marker of a map in a callout is not lost", { todo: LOST }, async () => {
+test("a marker of a map in a callout is not lost", async () => {
     const callout = ["> [!map]", "> ```leaflet", "> id: one", "> lat: 50", "> ```", ""].join("\n");
     assert.deepEqual(await whereIsIt(callout), [[51, 11]]);
 });
 
-test("a marker of a map with a single line in a callout is not lost", { todo: LOST }, async () => {
+test("a marker of a map with a single line in a callout is not lost", async () => {
     const callout = ["> [!map]", "> ```leaflet", "> id: one", "> ```", ""].join("\n");
     assert.deepEqual(await whereIsIt(callout), [[51, 11]]);
 });
 
-test("a marker is not lost when the block was changed in the meantime", { todo: LOST }, async () => {
+test("a marker is not lost when the block was changed in the meantime", async () => {
     const change = (vault) => vault.write("Map.md", vault.read("Map.md").replace("lat: 50", "lat: 48"));
     assert.deepEqual(await whereIsIt(mapNote("id: one", "lat: 50"), change), [[51, 11]]);
 });
 
-test("a marker is not lost when Obsidian ends before the note is left", { todo: LOST }, async () => {
+test("a marker is not lost when Obsidian ends before the note is left", async () => {
     const vault = await vaultWith(mapNote("id: one"), { markers: [marker("a", [51, 11])] });
     const page = await vault.open("Map.md");
     await pick(page.map.markers[0], TO_CODE_BLOCK);
@@ -198,9 +198,84 @@ test("a marker is not lost when Obsidian ends before the note is left", { todo: 
     assert.deepEqual(shownMarkers((await again.open("Map.md")).map), [[51, 11]]);
 });
 
+test("converted objects are in the note at once, also several at the same time", async () => {
+    const vault = await vaultWith(mapNote("id: one"), {
+        markers: [marker("a", [51, 11]), marker("b", [52, 12])],
+        overlays: [circle([50, 10])]
+    });
+    const { map } = await vault.open("Map.md");
+    for (const layer of [...map.markers, ...map.overlays]) map.trigger("create-immutable-layer", layer);
+    await settle();
+    const converted = ["marker: default,51,11,,,,", "marker: default,52,12,,,,", 'overlay: ["blue",[50,10],"25 km","Forest"]'];
+    assert.equal(vault.read("Map.md"), mapNote("id: one", ...converted));
+    assert.equal(await vault.savedMap("one"), undefined);
+});
+
+test("a marker converted in one of two open views does not come back from the other one", async () => {
+    const vault = await start({
+        notes: { "Map.md": mapNote("id: one"), "Other.md": mapNote("id: one", "lat: 50") },
+        data: { mapMarkers: [savedMap("one", { markers: [marker("a", [51, 11])] })] }
+    });
+    const page = await vault.open("Map.md");
+    const other = await vault.open("Other.md");
+    await pick(page.map.markers[0], TO_CODE_BLOCK);
+    assert.deepEqual(shownMarkers(other.map), []);
+    await other.close();
+    assert.equal(await vault.savedMap("one"), undefined);
+});
+
+/** A map with one marker and one circle that Obsidian cannot write to the note. */
+async function withBrokenNote(change) {
+    const vault = await vaultWith(mapNote("id: one"), { markers: [marker("a", [51, 11])], overlays: [circle([50, 10])] });
+    const page = await vault.open("Map.md");
+    change(vault);
+    return { vault, page };
+}
+for (const [name, change] of Object.entries({
+    "the block is gone": (vault) => vault.write("Map.md", "Text"),
+    "the note cannot be written": (vault) => {
+        vault.app.vault.modify = async () => {
+            throw new Error("EACCES");
+        };
+    }
+})) {
+    test(`nothing is converted when ${name}, and there is a message`, async () => {
+        const { vault, page } = await withBrokenNote(change);
+        const before = vault.read("Map.md");
+        await pick(page.map.markers[0], TO_CODE_BLOCK);
+        await pick(page.map.overlays[0], TO_CODE_BLOCK, [50, 10]);
+        assert.equal(obsidian.notices.filter((n) => /Nothing was converted/.test(n)).length, 2);
+        assert.equal(vault.read("Map.md"), before);
+        const { markers, overlays } = await vault.savedMap("one");
+        assert.deepEqual([markers.length, overlays.length], [1, 1]);
+        assert.deepEqual([page.map.markers[0].mutable, page.map.overlays[0].mutable], [true, true]);
+    });
+}
+
+const SOURCE = "id: one\nlat: 50\n";
+for (const [name, block, expected] of [
+    ["in a callout", "> [!map]\n> ```leaflet\n> id: one\n> lat: 50\n> ```\n", "> lat: 50\n> marker\n> ```"],
+    ["in a list", "- Map\n  ```leaflet\n  id: one\n  lat: 50\n  ```\n", "  lat: 50\n  marker\n  ```"],
+    ["behind a bullet", "- ```leaflet\n  id: one\n  lat: 50\n  ```\n", "  lat: 50\n  marker\n  ```"],
+    ["with Windows line breaks", "```leaflet\r\nid: one\r\nlat: 50\r\n```\r\n", "lat: 50\r\nmarker\n```"],
+    ["with other fences", "~~~~leaflet\nid: one\nlat: 50\n~~~~\n", "lat: 50\nmarker\n~~~~"],
+    ["behind another map", "```leaflet\nid: two\nlat: 50\n```\n```leaflet\nid: one\nlat: 50\n```\n", "id: one\nlat: 50\nmarker\n```"]
+]) {
+    test(`the block of a map is found ${name}`, () => {
+        const note = utils.addToCodeBlock(block, SOURCE, "marker");
+        assert.ok(note.includes(expected), note);
+        assert.equal(note.length, block.length + expected.match(/^.*marker\n/m)[0].length);
+    });
+}
+
+test("a block with another source is not touched", () => {
+    assert.equal(utils.addToCodeBlock("```leaflet\nid: one\nlat: 48\n```\n", SOURCE, "marker"), null);
+    assert.equal(utils.addToCodeBlock("```yaml\nid: one\nlat: 50\n```\n", SOURCE, "marker"), null);
+    assert.equal(utils.addToCodeBlock("```leaflet\nid: one\nlat: 50\n", SOURCE, "marker"), null);
+});
+
 // --- characters with a meaning in the code block ---
 
-const RAW = "BUG MB-6: the values are written without any escaping";
 for (const [name, details] of Object.entries({
     "a comma in the description": { link: "Note", description: "Inn, closed on Mondays" },
     "a line break in the description": { link: "Note", description: "Inn\nclosed on Mondays" },
@@ -209,7 +284,7 @@ for (const [name, details] of Object.entries({
     "a comma in the link": { link: "Towns, old", description: "Inn" },
     "dollar signs in the description": { link: "Note", description: "Costs $$ and $&" }
 })) {
-    test(`a converted marker keeps ${name}`, { todo: RAW }, async () => {
+    test(`a converted marker keeps ${name}`, async () => {
         const [{ link, description }] = (await convertMarker(details)).markers;
         assert.deepEqual({ link, description }, details);
     });
@@ -221,7 +296,7 @@ test("a converted marker keeps quotes and umlauts", async () => {
     assert.deepEqual({ link, description }, details);
 });
 
-test("a second converted marker with a colon does not break the map", { todo: RAW }, async () => {
+test("a second converted marker with a colon does not break the map", async () => {
     const { markers } = await convertMarker({ link: "Note", description: "Inn: open" }, "marker: default,52,12");
     assert.equal(markers.length, 2);
 });
@@ -248,23 +323,22 @@ test("a converted circle keeps its place, size and color", async () => {
     assert.equal(data.color, "orange");
 });
 
-const CIRCLE = "BUG MB-7: a circle is written as it is displayed: grouped digits, decimal comma, radius in the description";
-test("a converted circle with a color from the color field is still there", { todo: CIRCLE }, async () => {
+test("a converted circle with a color from the color field is still there", async () => {
     assert.deepEqual((await convertCircle({ color: "#ff8800" })).shown, [[50, 10, 25000]]);
 });
 
-test("a converted circle of 1500 m is still there", { todo: CIRCLE }, async () => {
+test("a converted circle of 1500 m is still there", async () => {
     assert.deepEqual((await convertCircle({ radius: 1500, unit: "m" })).shown, [[50, 10, 1500]]);
 });
 
-test("a converted circle of 2.5 km is still there in German", { todo: CIRCLE }, async () => {
+test("a converted circle of 2.5 km is still there in German", async () => {
     assert.deepEqual((await convertCircle({ radius: 2.5 }, "de")).shown, [[50, 10, 2500]]);
 });
 
-test("a converted circle keeps its description", { todo: CIRCLE }, async () => {
+test("a converted circle keeps its description", async () => {
     assert.equal((await convertCircle({ desc: "Forest" })).data.desc, "Forest");
 });
 
-test("a converted circle keeps a comma in its description", { todo: CIRCLE }, async () => {
+test("a converted circle keeps a comma in its description", async () => {
     assert.match((await convertCircle({ desc: "Forest, north" })).data.desc, /^Forest, north/);
 });
