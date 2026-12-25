@@ -15,6 +15,7 @@ export class LeafletMapView extends ItemView {
     get params() {
         return {
             ...DEFAULT_BLOCK_PARAMETERS,
+            id: VIEW_TYPE,
             ...(this.plugin.data.mapViewParameters ?? {}),
             height: "100%",
             isMapView: true
@@ -32,19 +33,16 @@ export class LeafletMapView extends ItemView {
         this.context.load();
     }
     async onOpen() {
-        this.renderer = new LeafletRenderer(
-            this.plugin,
-            "",
-            this.mapEl,
-            this.params,
-            ""
-        );
-
-        this.context.addChild(this.renderer);
+        await this.draw();
+    }
+    async onClose() {
+        this.context.unload();
     }
     update() {
-        this.renderer.unload();
-
+        this.context.removeChild(this.renderer);
+        this.draw();
+    }
+    private async draw() {
         this.renderer = new LeafletRenderer(
             this.plugin,
             "",
@@ -52,7 +50,9 @@ export class LeafletMapView extends ItemView {
             this.params,
             ""
         );
+        const map = await this.renderer.getMap();
         this.context.addChild(this.renderer);
+        this.plugin.addMap(map, "", this.mapEl);
     }
 
     getDisplayText() {

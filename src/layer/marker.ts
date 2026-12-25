@@ -1,4 +1,5 @@
-import { App, Menu, Notice, setIcon } from "obsidian";
+import { App, Menu, Notice, parseYaml, setIcon } from "obsidian";
+import { unparse } from "papaparse";
 import type {
     MarkerIcon,
     DivIconMarker,
@@ -291,19 +292,14 @@ export class Marker extends Layer<DivIconMarker> {
                     );
                 });
                 menu.addItem((item) => {
-                    item.setTitle(t("Convert to Code Block")).onClick(
-                        async () => {
-                            this.mutable = false;
-
-                            this.map.trigger("create-immutable-layer", this);
-
-                            this.map.trigger("should-save");
-                        }
+                    item.setTitle(t("Convert to Code Block")).onClick(() =>
+                        this.map.trigger("create-immutable-layer", this)
                     );
                 });
                 menu.addItem((item) => {
                     item.setTitle(t("Delete Marker")).onClick(() => {
                         this.map.removeMarker(this);
+                        this.map.trigger("marker-deleted", this);
                     });
                 });
                 menu.showAtMouseEvent(evt.originalEvent);
@@ -647,16 +643,23 @@ export class Marker extends Layer<DivIconMarker> {
         };
     }
 
-    toCodeBlockProperties() {
-        return [
-            this.type,
-            this.latLng.lat,
-            this.latLng.lng,
-            this.link,
-            this.description,
-            this.minZoom,
-            this.maxZoom
-        ];
+    /** As CSV, in quotes where YAML would read the line as something else, for example with a colon or a hash in it. */
+    toCodeBlock() {
+        const line = unparse([
+            [
+                this.type,
+                this.latLng.lat,
+                this.latLng.lng,
+                this.link,
+                this.description,
+                this.minZoom,
+                this.maxZoom
+            ]
+        ]);
+        try {
+            if (parseYaml(line) === line) return line;
+        } catch (e) {}
+        return JSON.stringify(line);
     }
 
     remove() {

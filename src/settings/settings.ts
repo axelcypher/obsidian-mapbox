@@ -296,6 +296,9 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                         }
 
                         if (edit.type != marker.type) {
+                            this.plugin.maps.forEach(({ map }) =>
+                                map.renameMarkerType(marker.type, edit.type)
+                            );
                             this.data.mapMarkers.forEach(({ markers }) => {
                                 markers = markers.map((m) => {
                                     if (m.type == marker.type) {

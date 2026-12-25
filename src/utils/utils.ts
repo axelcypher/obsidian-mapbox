@@ -232,6 +232,37 @@ type MarkerType =
  * so it detects that to return them all correctly.
  * 3. Next, it pulls out markers defined in the source block. This is clunky to support previous version's syntax, but works.
  */
+/**
+ * Adds a line at the end of the leaflet block with this source, or returns null if the note has none. The block can be in
+ * a callout or a list, so its lines are compared without what is in front of them.
+ */
+export function addToCodeBlock(
+    note: string,
+    source: string,
+    line: string
+): string | null {
+    const lines = note.split("\n");
+    const strip = (text: string) => text.replace(/^[\s>]+/, "").trimEnd();
+    const join = (block: string[]) => block.map(strip).join("\n").trim();
+
+    for (let start = 0; start < lines.length; start++) {
+        const fence = lines[start].match(/(`{3,}|~{3,})\s*leaflet\b/)?.[1];
+        if (!fence) continue;
+
+        const closing = new RegExp(`^${fence}${fence[0]}*$`);
+        const end = lines.findIndex(
+            (text, index) => index > start && closing.test(strip(text))
+        );
+        const block = lines.slice(start + 1, end);
+        if (end == -1 || join(block) != join(source.split("\n"))) continue;
+
+        const [prefix] = lines[end].match(/^[\s>]*/);
+        lines.splice(end, 0, `${prefix}${line}`);
+        return lines.join("\n");
+    }
+    return null;
+}
+
 export function getParamsFromSource(source: string): BlockParameters {
     let params: BlockParameters = {};
 

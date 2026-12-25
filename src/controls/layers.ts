@@ -18,6 +18,13 @@ export default class LayerControl extends L.Control.Layers {
     constructor() {
         super({}, {});
     }
+    // Leaflet takes the names for HTML
+    addBaseLayer(layer: L.Layer, name: string) {
+        return super.addBaseLayer(layer, createSpan({ text: name }).innerHTML);
+    }
+    addOverlay(layer: L.Layer, name: string) {
+        return super.addOverlay(layer, createSpan({ text: name }).innerHTML);
+    }
     onAdd(map: L.Map) {
         const container = super.onAdd(map);
         /* this.container = container; */

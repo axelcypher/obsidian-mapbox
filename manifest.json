@@ -1,8 +1,8 @@
 {
     "id": "axlc-mapbox-revamped",
     "name": "Mapbox (Revamped)",
-    "version": "7.1.0",
-    "minAppVersion": "0.12.12",
+    "version": "7.1.1",
+    "minAppVersion": "1.1.0",
     "description": "Interactive maps inside your notes. Private revamp of Leaflet by Jeremy Valentine.",
     "author": "axelcypher",
     "authorUrl": "https://github.com/axelcypher",

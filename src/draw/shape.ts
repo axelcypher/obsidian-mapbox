@@ -225,10 +225,14 @@ export abstract class Shape<T extends L.Path> extends Layer<T> {
     }
 
     remove() {
+        this.takeDown();
+        this.map.trigger("should-save");
+    }
+    /** Removes the shape from the map without saving. */
+    takeDown() {
         this.leafletInstance.remove();
         this.hideVertices();
         this.vertices.forEach((v) => v.delete());
         this.vertices = [];
-        this.map.trigger("should-save");
     }
 }

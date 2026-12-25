@@ -335,19 +335,8 @@ export default class ObsidianLeaflet extends Plugin {
         );
 
         const map = await renderer.getMap();
-        this.registerMapEvents(map);
-
         ctx.addChild(renderer);
-
-        /** Add Map to Map Store
-         */
-        this.maps = this.maps.filter((m) => m.el != el);
-        this.maps.push({
-            map,
-            source,
-            el,
-            id: params.id
-        });
+        this.addMap(map, source, el);
 
         if (this.mapFiles.find(({ file }) => file == ctx.sourcePath)) {
             this.mapFiles
@@ -475,31 +464,59 @@ export default class ObsidianLeaflet extends Plugin {
     }
     saveSettings = debounce(
         async () => {
-            this.maps.forEach((map) => {
-                this.data.mapMarkers = this.data.mapMarkers.filter(
-                    ({ id }) => id != map.id
-                );
-                this.data.mapMarkers.push({
-                    ...map.map.toProperties(),
-                    files: this.mapFiles
-                        .filter(({ maps }) => maps.indexOf(map.id) > -1)
-                        .map(({ file }) => file)
-                });
-            });
-
-            /** Only need to save maps with defined marker data */
-            this.data.mapMarkers = this.data.mapMarkers.filter(
-                ({ markers, overlays, shapes }) =>
-                    markers.length > 0 ||
-                    overlays.length > 0 ||
-                    shapes.length > 0
-            );
-
+            this.readMaps();
             await this.saveData(this.data);
         },
         100,
         false
     );
+
+    /** Takes over what is on the open maps into the data that is saved. */
+    readMaps() {
+        this.maps.forEach((map) => {
+            this.data.mapMarkers = this.data.mapMarkers.filter(
+                ({ id }) => id != map.id
+            );
+            this.data.mapMarkers.push({
+                ...map.map.toProperties(),
+                files: this.mapFiles
+                    .filter(({ maps }) => maps.indexOf(map.id) > -1)
+                    .map(({ file }) => file)
+            });
+        });
+
+        /** Only need to save maps with defined marker data; entries of old versions lack some of the lists */
+        this.data.mapMarkers = this.data.mapMarkers.filter(
+            ({ markers, overlays, shapes }) =>
+                markers?.length > 0 ||
+                overlays?.length > 0 ||
+                shapes?.length > 0
+        );
+    }
+
+    /** Only maps in this list are saved. */
+    addMap(map: BaseMapType, source: string, el: HTMLElement) {
+        this.registerMapEvents(map);
+        this.maps = this.maps.filter((m) => m.el != el);
+        this.maps.push({ map, source, el, id: map.id });
+    }
+
+    /**
+     * The same map can be open in several views, and the last one in the list is the one that is saved. So the changed
+     * view moves to the end, and the others take over its circles and drawings. The events of the markers keep those in
+     * step. The data is taken over at once, the map may be closed before it is written.
+     */
+    mapChanged(map: BaseMapType) {
+        const changed = this.maps.find((m) => m.map == map);
+        if (changed) {
+            this.maps = [...this.maps.filter((m) => m != changed), changed];
+            this.maps
+                .filter((m) => m != changed && m.id == changed.id)
+                .forEach((other) => other.map.replaceDrawings(map.toProperties()));
+        }
+        this.readMaps();
+        this.saveSettings();
+    }
 
     async saveMarkerTypes() {
         await this.saveSettings();
@@ -578,7 +595,7 @@ export default class ObsidianLeaflet extends Plugin {
                 .forEach((map) => {
                     map.map.addMarker(marker.toProperties());
                 });
-            await this.saveSettings();
+            this.mapChanged(map);
         });
 
         map.on("marker-dragging", (marker: Marker) => {
@@ -600,7 +617,7 @@ export default class ObsidianLeaflet extends Plugin {
         });
 
         map.on("marker-data-updated", async (marker: Marker) => {
-            await this.saveSettings();
+            this.mapChanged(map);
             this.maps
                 .filter(
                     ({ id, map: m }) =>

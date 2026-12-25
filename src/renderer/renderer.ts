@@ -29,6 +29,7 @@ import Loader from "../worker/loader";
 
 import { Length } from "convert/dist/types/units";
 import {
+    addToCodeBlock,
     getId,
     OVERLAY_TAG_REGEX,
     DEFAULT_BLOCK_PARAMETERS,
@@ -80,7 +81,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
     parentEl: HTMLElement;
     options: LeafletMapOptions;
     file: TFile;
-    view: MarkdownView | LeafletMapView;
     preserveAspect: boolean;
     aspect: number;
     constructor(
@@ -91,10 +91,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
         public source: string
     ) {
         super(containerEl);
-
-        this.view =
-            this.app.workspace.getActiveViewOfType(MarkdownView) ??
-            this.app.workspace.getActiveViewOfType(LeafletMapView);
 
         this.params = {
             ...DEFAULT_BLOCK_PARAMETERS,
@@ -199,52 +195,57 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
         this.resize.observe(this.containerEl);
     }
-    modifiedSource = this.source;
-    hasChangedSource: boolean = false;
-    handled = false;
+    /**
+     * Moves a marker or an overlay from the saved data into the code block. It stays where it is if that fails, for
+     * example in the map view, which belongs to no note.
+     */
     async placeLayerInCodeBlock(layer: Marker | Overlay) {
-        layer.mutable = false;
         const type =
             layer instanceof Marker
                 ? layer.command
                     ? "commandMarker"
                     : "marker"
                 : "overlay";
-
-        this.modifiedSource = `${this.modifiedSource}${type}: ${layer
-            .toCodeBlockProperties()
-            .join(",")}\n`;
-        if (!this.hasChangedSource) {
-            const modeChange = async () => {
-                if (!this.hasChangedSource) {
-                    return;
-                }
-                const source = await this.app.vault.cachedRead(this.file);
-                const modified = source.replace(
-                    this.source,
-                    this.modifiedSource
+        const line = `${type}: ${layer.toCodeBlock()}`;
+        /** Puts the layer into the saved data or takes it out, for all views of this map. */
+        const save = (mutable: boolean) => {
+            layer.mutable = mutable;
+            if (layer instanceof Marker) {
+                this.map.trigger(
+                    mutable ? "marker-added" : "marker-deleted",
+                    layer
                 );
+            }
+            this.plugin.mapChanged(this.map);
+        };
+        let source: string = null;
+        try {
+            await this.app.vault.process(this.file, (note) => {
+                const changed = addToCodeBlock(note, this.source, line);
+                if (changed == null) return note;
 
-                await this.app.vault.modify(this.file, modified);
-
-                this.source = this.modifiedSource;
-                this.hasChangedSource = false;
-            };
-            this.register(async () => await modeChange());
-            const onLayoutChange = this.app.workspace.on(
-                "layout-change",
-                async () => {
-                    const view =
-                        this.app.workspace.getActiveViewOfType(MarkdownView);
-                    if (view && view == this.view) {
-                        await modeChange();
-                        this.app.workspace.offref(onLayoutChange);
-                    }
-                }
-            );
-            this.registerEvent(onLayoutChange);
+                source = this.source;
+                this.source = `${source.trimEnd()}\n${line}\n`;
+                /**
+                 * Obsidian draws the map again as soon as the note is written.
+                 * The saved data must be without the layer by then.
+                 */
+                save(false);
+                return changed;
+            });
+            if (source != null) return;
+        } catch (e) {
+            console.error(e);
+            if (source != null) {
+                this.source = source;
+                save(true);
+            }
         }
-        this.hasChangedSource = true;
+        new Notice(
+            t(
+                "The code block of this map could not be changed. Nothing was converted."
+            )
+        );
     }
 
     setHeight(height: string) {
@@ -299,7 +300,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
         this.map.on("removed", () => this.resize.disconnect());
         this.map.on(
             "should-save",
-            async () => await this.plugin.saveSettings()
+            async () => this.plugin.mapChanged(this.map)
         );
 
         this.map.on(
@@ -393,38 +394,31 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
         this.resize?.disconnect();
 
+        /** In any case, the old state of a closed map would overwrite later changes. */
+        this.plugin.maps = this.plugin.maps.filter((m) => m.map != this.map);
+
         try {
             this.map.remove();
         } catch (e) {}
 
-        let file = this.plugin.app.vault.getAbstractFileByPath(this.sourcePath);
-        if (!file || !(file instanceof TFile)) {
-            return;
-        }
-        let fileContent = await this.plugin.app.vault.read(file);
+        /** The note may have another name by now than when the map was drawn. */
+        const mapFile = this.plugin.mapFiles.find(
+            ({ file }) => file === this.file?.path
+        );
+        if (!mapFile) return;
 
-        let containsThisMap: boolean = false,
-            r = new RegExp(
-                `\`\`\`leaflet[\\s\\S]*?\\bid:(\\s?${this.map.id})\\b\\s*\\n[\\s\\S]*?\`\`\``,
-                "g"
-            );
-        containsThisMap = fileContent.match(r)?.length > 0 || false;
-
-        if (!containsThisMap) {
+        const fileContent = await this.plugin.app.vault.read(this.file);
+        const id = `${this.map.id}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const block = new RegExp(
+            `\`\`\`leaflet[\\s\\S]*?\\bid:\\s?${id}\\s*\\n[\\s\\S]*?\`\`\``
+        );
+        if (!block.test(fileContent)) {
             this.map.log("Map instance was removed from note.");
             //Block was deleted or id was changed
-
-            let mapFile = this.plugin.mapFiles.find(
-                ({ file: f }) => f === this.sourcePath
-            );
             mapFile.maps = mapFile.maps.filter((mapId) => mapId != this.map.id);
         }
 
         await this.plugin.saveSettings();
-
-        this.plugin.maps = this.plugin.maps.filter((m) => {
-            return m.map != this.map;
-        });
     }
     getHeight(height: string): string {
         try {
@@ -656,7 +650,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
         this.map.addOverlay(...new Set(mapData?.overlays ?? []));
 
-        this.map.addShapes(...mapData.shapes);
+        this.map.addShapes(...(mapData.shapes ?? []));
     }
 
     async loadImmutableData() {

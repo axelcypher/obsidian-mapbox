@@ -155,9 +155,7 @@ test("tiles laid over the map are on from the start or can be switched on", asyn
     assert.equal(pictures(map).length, 3);
 });
 
-test("HTML in the name of a layer is shown as text", {
-    todo: "BUG MB-9: the name becomes part of the page, scripts in it run"
-}, async () => {
+test("HTML in the name of a layer is shown as text", async () => {
     const map = await openMap([`tileServer: ${TILES}|<b>Hiking</b>`]);
     assert.deepEqual(layerNames(map), ["Tile Server", "<b>Hiking</b>"]);
 });

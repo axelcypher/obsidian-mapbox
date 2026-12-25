@@ -272,29 +272,47 @@ test("a marker deleted in the dialog of one view disappears in the other one", a
     assert.deepEqual((await vault.savedMap("one")).markers.map((m) => m.id), ["b"]);
 });
 
-const LOST_IN_SECOND_VIEW = "BUG MB-2: only the last opened view of a map is saved, and only markers are kept in step";
-test("a circle drawn in the view opened first is saved", { todo: LOST_IN_SECOND_VIEW }, async () => {
+test("a circle drawn in the view opened first is saved", async () => {
     const { vault, first } = await twoViews({ markers: [marker("a", [51, 11])] });
     await drawCircle(first.map, [50, 10], [50, 12]);
     assert.equal((await vault.savedMap("one")).overlays.length, 1);
 });
 
-test("a drawing deleted in the view opened first is gone", { todo: LOST_IN_SECOND_VIEW }, async () => {
+test("a drawing deleted in the view opened first is gone", async () => {
     const { vault, first } = await twoViews({ markers: [marker("a", [51, 11])], shapes: [line([0, 0], [0, 10])] });
     first.map.controller.removeShape(first.map.controller.flatShapes[0]);
     assert.deepEqual((await vault.savedMap("one")).shapes, []);
 });
 
-test("a marker deleted in the menu of the view opened first does not come back", { todo: LOST_IN_SECOND_VIEW }, async () => {
+test("a marker deleted in the menu of the view opened first does not come back", async () => {
     const { vault, first } = await twoViews({ markers: [marker("a", [51, 11]), marker("b", [52, 12])] });
     await pick(first.map.markers[0], "Delete Marker");
     assert.deepEqual((await vault.savedMap("one")).markers.map((m) => m.id), ["b"]);
 });
 
+test("a circle drawn in one view appears in the other one and can be changed there", async () => {
+    const { vault, first, second } = await twoViews();
+    await drawCircle(first.map, [50, 10], [50, 12]);
+    assert.deepEqual(shownCircles(second.map), shownCircles(first.map));
+    await pick(second.map.overlays[0], "Delete Overlay", [50, 10]);
+    assert.deepEqual(shownCircles(first.map), []);
+    assert.equal(await vault.savedMap("one"), undefined);
+});
+
+test("circles and drawings of the code block stay when another view changes", async () => {
+    const vault = await start({
+        notes: { "A.md": mapNote("id: one"), "B.md": mapNote("id: one", "overlay: [red, [51, 11], 25 km]") }
+    });
+    const first = await vault.open("A.md");
+    const second = await vault.open("B.md");
+    await drawCircle(first.map, [50, 10], [50, 12]);
+    assert.equal(shownCircles(second.map).length, 2);
+    assert.equal((await vault.savedMap("one")).overlays.length, 1);
+});
+
 // --- changes to the note while the map is open ---
 
-const STAYS_OPEN = "BUG MB-3: after renaming its note a closed map still counts as open and overwrites later changes";
-test("what is drawn after renaming the note of an open map is saved", { todo: STAYS_OPEN }, async () => {
+test("what is drawn after renaming the note of an open map is saved", async () => {
     const vault = await withMap({ markers: [marker("a", [51, 11])] });
     await (await openAndRename(vault)).close();
     const page = await vault.open("World.md");
@@ -303,7 +321,7 @@ test("what is drawn after renaming the note of an open map is saved", { todo: ST
     assert.equal((await vault.savedMap("one")).overlays.length, 1);
 });
 
-test("a marker deleted after renaming the note of an open map stays deleted", { todo: STAYS_OPEN }, async () => {
+test("a marker deleted after renaming the note of an open map stays deleted", async () => {
     const vault = await withMap({ markers: [marker("a", [51, 11]), marker("b", [52, 12])] });
     await (await openAndRename(vault)).close();
     const page = await vault.open("World.md");
@@ -328,7 +346,7 @@ test("a marker set after renaming the note of an open map is saved", async () =>
 });
 
 for (const id of ["c++", "Map (north"]) {
-    test(`a map called "${id}" is closed like any other`, { todo: "BUG MB-3: the ID is used as a regular expression" }, async () => {
+    test(`a map called "${id}" is closed like any other`, async () => {
         const vault = await start({ notes: { "Map.md": mapNote(`id: ${id}`) } });
         const page = await vault.open("Map.md");
         await page.close();
@@ -345,7 +363,6 @@ test("a closed map no longer counts as open", async () => {
 
 // --- controls, map view ---
 
-const CONTROLS = "BUG MB-1: with `noUI: true` a map with saved objects never appears";
 test("`noUI: true` shows the map without controls", async () => {
     const vault = await start({ notes: { "Map.md": mapNote("id: one", "noUI: true", "marker: default,51,11") } });
     const page = await vault.open("Map.md");
@@ -362,14 +379,14 @@ test("`draw` in the block wins over the settings", async () => {
     }
 });
 
-test("`noUI: true` also shows a map with saved markers", { todo: CONTROLS }, async () => {
+test("`noUI: true` also shows a map with saved markers", async () => {
     const vault = await withMap({ markers: [marker("a", [51, 11])] }, "noUI: true");
     const page = await vault.open("Map.md");
     assert.deepEqual(shownMarkers(page.map), [[51, 11]]);
 });
 
-test("a marker set in the map view is saved", { todo: "BUG MB-10: the map view is never saved" }, async () => {
-    const vault = await start({ data: { mapViewParameters: { id: "one" } } });
+/** Opens the map view, which shows a map without a note. */
+async function openMapView(vault) {
     const leaf = { app: vault.app };
     leaf.view = vault.plugin.views["obsidian-leaflet-map-view"](leaf);
     vault.app.workspace.leaves.push(leaf);
@@ -377,8 +394,46 @@ test("a marker set in the map view is saved", { todo: "BUG MB-10: the map view i
     leaf.view.load();
     await leaf.view.onOpen();
     await wait(500);
-    await addMarker(leaf.view.renderer.map, [51, 11]);
+    return leaf.view;
+}
+
+test("a marker set in the map view is saved", async () => {
+    const vault = await start({ data: { mapViewParameters: { id: "one" } } });
+    const view = await openMapView(vault);
+    await addMarker(view.renderer.map, [51, 11]);
     assert.deepEqual((await vault.savedMap("one"))?.markers.map((m) => m.loc), [[51, 11]]);
+});
+
+test("the map view also saves without any parameters", async () => {
+    let vault = await start();
+    await addMarker((await openMapView(vault)).renderer.map, [51, 11]);
+    await vault.saved();
+    vault = await vault.restart();
+    assert.deepEqual(shownMarkers((await openMapView(vault)).renderer.map), [[51, 11]]);
+});
+
+test("the map view keeps in step with the map in a note", async () => {
+    const vault = await withMap({ markers: [marker("a", [51, 11])] });
+    vault.plugin.data.mapViewParameters = { id: "one" };
+    const page = await vault.open("Map.md");
+    const view = await openMapView(vault);
+    await addMarker(view.renderer.map, [52, 12]);
+    await drawCircle(view.renderer.map, [50, 10], [50, 12]);
+    assert.deepEqual(shownMarkers(page.map), [[51, 11], [52, 12]]);
+    assert.equal(shownCircles(page.map).length, 1);
+});
+
+test("a map view that was closed or got other parameters no longer counts as open", async () => {
+    const vault = await start({ data: { mapViewParameters: { id: "one" } } });
+    const view = await openMapView(vault);
+    vault.plugin.data.mapViewParameters = { id: "two" };
+    view.update();
+    await wait(500);
+    assert.deepEqual(vault.plugin.maps.map((m) => m.id), ["two"]);
+    await addMarker(view.renderer.map, [51, 11]);
+    await view.onClose();
+    assert.equal(vault.plugin.maps.length, 0);
+    assert.deepEqual((await vault.savedMap("two")).markers.map((m) => m.loc), [[51, 11]]);
 });
 
 // --- locking ---
@@ -416,14 +471,13 @@ test("settings of older versions are taken over", async () => {
     assert.equal(mapMarkers.length, 1);
 });
 
-const OLD = "BUG MB-8: entries from before the drawings (without `shapes`) are not completed";
-test("a map saved before there were drawings still opens", { todo: OLD }, async () => {
+test("a map saved before there were drawings still opens", async () => {
     const { shapes, ...old } = savedMap("one", { markers: [marker("a", [51, 11])] });
     const vault = await start({ notes: { "Map.md": mapNote("id: one") }, data: { mapMarkers: [old] } });
     assert.deepEqual(shownMarkers((await vault.open("Map.md")).map), [[51, 11]]);
 });
 
-test("an empty entry of an older version does not keep everything else from being saved", { todo: OLD }, async () => {
+test("an empty entry of an older version does not keep everything else from being saved", async () => {
     const vault = await start({ data: { lat: 48, mapMarkers: [{ id: "old", files: [], lastAccessed: 0, markers: [] }] } });
     const { lat, previousVersion } = await vault.saved();
     assert.deepEqual({ lat, previousVersion }, { lat: 48, previousVersion: vault.plugin.manifest.version });
