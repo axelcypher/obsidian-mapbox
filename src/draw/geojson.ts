@@ -1,3 +1,4 @@
+import { Notice } from "obsidian";
 import t from "src/l10n/locale";
 import { BaseMapType } from "../types";
 import { DrawControl } from "./controls";
@@ -32,11 +33,25 @@ export class GeoJSONControl extends FontAwesomeControl {
             }
         });
 
-        const result = JSON.stringify(features.map(feature => feature.toGeoJSON()));
+        const result = JSON.stringify({
+            type: "FeatureCollection",
+            features: features.map((feature) => feature.toGeoJSON())
+        });
         const newFilePath = plugin.app.fileManager.getNewFileParent(plugin.app.workspace.getActiveFile().path);
 
-        new GeoJSONModal(plugin.app, (fileName) => {
-            plugin.app.vault.adapter.write(`${newFilePath.path}/${fileName}.json`, result);
+        new GeoJSONModal(plugin.app, async (fileName) => {
+            if (!fileName?.trim()) {
+                new Notice(t("Nothing was exported, the file has no name."));
+                return;
+            }
+            const path = `${newFilePath.path}/${fileName.trim()}.json`;
+            if (await plugin.app.vault.adapter.exists(path)) {
+                new Notice(
+                    t("Nothing was exported, %1 already exists.", path)
+                );
+                return;
+            }
+            await plugin.app.vault.adapter.write(path, result);
         }).open();
     }
 }

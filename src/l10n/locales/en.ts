@@ -226,6 +226,16 @@ export default {
     "File Name": "File Name",
     "Enter a file name.": "Enter a file name.",
 
+    //draw/geojson.ts
+    "Nothing was exported, the file has no name.":
+        "Nothing was exported, the file has no name.",
+    "Nothing was exported, %1 already exists.":
+        "Nothing was exported, %1 already exists.", //file path
+
+    //main.ts
+    "The data in this folder could not be read. The folder was not changed.":
+        "The data in this folder could not be read. The folder was not changed.",
+
     //map/view.ts
     "Leaflet Map": "Leaflet Map",
 
