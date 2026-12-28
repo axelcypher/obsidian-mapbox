@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    circle,
     downloads,
     mapNote,
     marker,
@@ -61,9 +62,7 @@ for (const [name, key] of [["Default Latitude", "lat"], ["Default Longitude", "l
     });
 }
 
-test('"Default Marker Tooltip Behavior" is still set after a restart', {
-    todo: "BUG MB-35: a change of this setting does not save"
-}, async () => {
+test('"Default Marker Tooltip Behavior" is still set after a restart', async () => {
     assert.equal((await change("Default Marker Tooltip Behavior", "never")).displayMarkerTooltips, "never");
 });
 
@@ -261,9 +260,7 @@ test("unusable lines are left out with a hint, the others are imported", async (
     assert.match(hints, /not specified for line 3/);
 });
 
-test("importing into a map that is open gives the same markers", {
-    todo: "BUG MB-17: link and ID are swapped, and replaced markers stay on the map"
-}, async () => {
+test("importing into a map that is open gives the same markers", async () => {
     const vault = await vaultWith([marker("a", [1, 1])]);
     const { map } = await vault.open("Map.md");
     await importCsv(vault, "one,default,10,10,Note,real,a");
@@ -271,14 +268,19 @@ test("importing into a map that is open gives the same markers", {
     assert.deepEqual(shownMarkers(map), [[10, 10]]);
 });
 
-test("export and import keep everything about a marker", {
-    todo: "BUG MB-18: description, zoom limits, tooltip and command are not in the file, and the import empties them"
-}, async () => {
+test("export and import keep everything about a marker", async () => {
     const full = marker("a", [51, 11], { link: "Note", description: "Old town", minZoom: 2, maxZoom: 9, tooltip: "always", command: false });
     const vault = await vaultWith([full]);
     await importCsv(vault, await exportCsv(vault));
     const [{ percent, ...after }] = (await vault.savedMap("one")).markers;
     assert.deepEqual(after, full);
+});
+
+test("a file of an older version does not empty what it has no columns for", async () => {
+    const vault = await vaultWith([marker("a", [1, 1], { link: "Note", description: "Old town", minZoom: 2, tooltip: "always" })]);
+    await importCsv(vault, "one,default,10,10,Note,real,a");
+    const [{ loc, description, minZoom, tooltip }] = (await vault.savedMap("one")).markers;
+    assert.deepEqual({ loc, description, minZoom, tooltip }, { loc: [10, 10], description: "Old town", minZoom: 2, tooltip: "always" });
 });
 
 // --- shared folder ---
@@ -319,13 +321,37 @@ test("after a reset the shared folder is no longer used, and all maps are still 
     assert.equal(vault.read(shared(vault)), inFolder);
 });
 
-test("choosing a shared folder keeps the maps that are already in it", {
-    todo: "BUG MB-33: the file in the folder is overwritten with the data of this vault"
-}, async () => {
+test("choosing a shared folder keeps the maps that are already in it", async () => {
     const vault = await vaultWith([marker("a", [1, 1])]);
     vault.app.vault.disk.set(shared(vault), JSON.stringify({ mapMarkers: [savedMap("two", { markers: [marker("x", [9, 9])] })] }));
     await shareIn(vault);
     assert.ok(byId(JSON.parse(vault.read(shared(vault))).mapMarkers).two);
+});
+
+test("a map that is in both vaults keeps the markers of both, also while it is open", async () => {
+    const vault = await vaultWith([marker("a", [1, 1]), marker("b", [2, 2])]);
+    const { map } = await vault.open("Map.md");
+    const inFolder = savedMap("one", { markers: [marker("b", [3, 3]), marker("c", [4, 4])], overlays: [circle([5, 5])] });
+    vault.app.vault.disk.set(shared(vault), JSON.stringify({ markerIcons: [markerType("port")], mapMarkers: [inFolder] }));
+    await shareIn(vault);
+    assert.deepEqual(shownMarkers(map), [[1, 1], [2, 2], [3, 3], [4, 4]]);
+    const { mapMarkers, markerIcons, configDirectory } = JSON.parse(vault.read(shared(vault)));
+    const [{ markers, overlays }] = mapMarkers;
+    assert.deepEqual(markers.map((m) => m.loc[0]), [1, 2, 3, 4]);
+    assert.equal(new Set(markers.map((m) => m.id)).size, 4);
+    assert.equal(overlays.length, 1);
+    assert.deepEqual(markerIcons.map((i) => i.type), ["port", "city"]);
+    assert.equal(configDirectory, ".shared");
+});
+
+test("data in the shared folder that cannot be read is not overwritten", async () => {
+    const vault = await vaultWith([marker("a", [1, 1])]);
+    vault.app.vault.disk.set(shared(vault), "{ damaged");
+    await shareIn(vault);
+    assert.equal(vault.read(shared(vault)), "{ damaged");
+    assert.match(obsidian.notices.join("\n"), /folder could not be read/);
+    assert.equal(vault.plugin.data.configDirectory ?? null, null);
+    assert.equal((await vault.savedMap("one")).markers.length, 1);
 });
 
 // --- older versions ---

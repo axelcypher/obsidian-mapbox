@@ -17,6 +17,7 @@ import { parse as parseCSV } from "papaparse";
 import type {
     BlockParameters,
     LeafletMapOptions,
+    MapMarkerData,
     SavedMarkerProperties,
     SavedOverlayData
 } from "../../types";
@@ -636,6 +637,9 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
         if (!mapData) return;
 
+        this.showSavedData(mapData);
+    }
+    showSavedData(mapData: MapMarkerData) {
         this.map.updateLockState(mapData.locked);
 
         this.map.addMarker(

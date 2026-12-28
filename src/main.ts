@@ -48,7 +48,8 @@ import {
     ObsidianAppData,
     Icon,
     Marker,
-    BaseMapType
+    BaseMapType,
+    MapMarkerData
 } from "../types";
 
 import { LeafletRenderer } from "./renderer/renderer";
@@ -516,6 +517,100 @@ export default class ObsidianLeaflet extends Plugin {
         }
         this.readMaps();
         this.saveSettings();
+    }
+
+    private newConfigDirectory: string;
+    /**
+     * Stores the data in this folder from now on. Another vault may have its data there already: its settings are taken
+     * over, and the maps and marker types of both are kept.
+     */
+    async useConfigDirectory(directory: string) {
+        if (
+            directory === this.data.configDirectory ||
+            directory === this.newConfigDirectory
+        )
+            return;
+        this.newConfigDirectory = directory;
+        try {
+            const path = `${directory}/plugins/${this.manifest.id}/data.json`;
+            if (await this.app.vault.adapter.exists(path)) {
+                const shared: ObsidianAppData = JSON.parse(
+                    await this.app.vault.adapter.read(path)
+                );
+                this.readMaps();
+                const { mapMarkers, markerIcons, version, previousVersion } =
+                    this.data;
+                Object.assign(this.data, shared, {
+                    mapMarkers: this.mergeMaps(
+                        mapMarkers,
+                        shared.mapMarkers ?? []
+                    ),
+                    markerIcons: [
+                        ...(shared.markerIcons ?? []),
+                        ...markerIcons.filter(
+                            ({ type }) =>
+                                !shared.markerIcons?.some((i) => i.type == type)
+                        )
+                    ],
+                    version,
+                    previousVersion
+                });
+            }
+            this.data.configDirectory = directory;
+            await this.saveMarkerTypes();
+        } catch (e) {
+            console.error(e);
+            new Notice(
+                t(
+                    "The data in this folder could not be read. The folder was not changed."
+                )
+            );
+        } finally {
+            this.newConfigDirectory = null;
+        }
+    }
+
+    /** All maps of both lists. What only the second one has is added to maps in both, also where they are open. */
+    private mergeMaps(own: MapMarkerData[], others: MapMarkerData[]) {
+        const merged = [...own];
+        for (const other of others) {
+            const index = merged.findIndex(({ id }) => id == other.id);
+            if (index == -1) {
+                merged.push(other);
+                continue;
+            }
+            const map = merged[index];
+            const missing = <T>(from: T[], to: T[]) => {
+                const known = new Set(to?.map((item) => JSON.stringify(item)));
+                return (from ?? []).filter(
+                    (item) => !known.has(JSON.stringify(item))
+                );
+            };
+            const added = {
+                ...other,
+                locked: map.locked || other.locked,
+                /** Two different markers with the same ID would be deleted together. */
+                markers: missing(other.markers, map.markers).map((marker) =>
+                    map.markers?.some(({ id }) => id == marker.id)
+                        ? { ...marker, id: getId() }
+                        : marker
+                ),
+                overlays: missing(other.overlays, map.overlays),
+                shapes: missing(other.shapes, map.shapes)
+            };
+            merged[index] = {
+                ...map,
+                locked: added.locked,
+                files: [...new Set([...(map.files ?? []), ...(other.files ?? [])])],
+                markers: [...(map.markers ?? []), ...added.markers],
+                overlays: [...(map.overlays ?? []), ...added.overlays],
+                shapes: [...(map.shapes ?? []), ...added.shapes]
+            };
+            this.maps
+                .filter(({ id }) => id == other.id)
+                .forEach(({ map }) => map.renderer.showSavedData(added));
+        }
+        return merged;
     }
 
     async saveMarkerTypes() {

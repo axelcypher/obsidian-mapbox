@@ -525,8 +525,9 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                         if (!exists) {
                             //confirm}
 
-                            this.data.configDirectory = text.inputEl.value;
-                            await this.plugin.saveSettings();
+                            await this.plugin.useConfigDirectory(
+                                text.inputEl.value
+                            );
                         }
                     }
                 };
@@ -535,13 +536,7 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                     if (!text.inputEl.value) {
                         return;
                     }
-                    const exists = await this.app.vault.adapter.exists(
-                        text.inputEl.value
-                    );
-
-                    this.data.configDirectory = text.inputEl.value;
-
-                    await this.plugin.saveSettings();
+                    await this.plugin.useConfigDirectory(text.inputEl.value);
                     this.display();
                 };
             })
@@ -592,6 +587,7 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                     this.plugin.data.displayMarkerTooltips ?? "hover"
                 ).onChange((value: TooltipDisplay) => {
                     this.plugin.data.displayMarkerTooltips = value;
+                    this.plugin.saveSettings();
                 });
             });
         new Setting(containerEl)
@@ -657,6 +653,36 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                     this.display();
                 })
             );
+    }
+    /** The columns after the ID. Files of older versions do not have them, there the marker keeps what it has. */
+    private readCSVDetails(
+        columns: string[],
+        old?: SavedMarkerProperties
+    ): Pick<
+        SavedMarkerProperties,
+        "description" | "minZoom" | "maxZoom" | "tooltip" | "command"
+    > {
+        if (!columns.length) {
+            return {
+                description: old?.description ?? null,
+                minZoom: old?.minZoom ?? null,
+                maxZoom: old?.maxZoom ?? null,
+                tooltip: old?.tooltip ?? "hover",
+                command: old?.command ?? false
+            };
+        }
+        const [description, minZoom, maxZoom, tooltip, command] = columns;
+        const zoom = (value: string) =>
+            !value?.trim() || isNaN(Number(value)) ? null : Number(value);
+        return {
+            description: description || null,
+            minZoom: zoom(minZoom),
+            maxZoom: zoom(maxZoom),
+            tooltip: ["always", "hover", "never"].includes(tooltip)
+                ? (tooltip as TooltipDisplay)
+                : "hover",
+            command: /^\s*true\s*$/i.test(command ?? "")
+        };
     }
     createCSVSetting(containerEl: HTMLElement) {
         const importSetting = new Setting(containerEl).setDesc(
@@ -750,6 +776,9 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                             id = getId();
                         }
                         if (!markersToAdd.has(map)) markersToAdd.set(map, []);
+                        const old = this.data.mapMarkers
+                            .find(({ id: p }) => p == map)
+                            ?.markers?.find((m) => m.id == id);
                         const mapMap = markersToAdd.get(data[0]);
                         mapMap.push({
                             type: type,
@@ -758,12 +787,8 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                             link: link,
                             layer: layer,
                             id: id,
-                            command: false,
-                            description: null,
                             mutable: true,
-                            minZoom: null,
-                            maxZoom: null,
-                            tooltip: "hover"
+                            ...this.readCSVDetails(data.slice(7), old)
                         });
                         markersToAdd.set(data[0], mapMap);
                     }
@@ -789,16 +814,26 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                                 ({ id: p }) => p == id
                             ).map;
                             for (let marker of markers) {
-                                map.markers = map.markers.filter(
-                                    ({ id }) => id != marker.id
+                                const [replaced] = map.getMarkersById(
+                                    marker.id
                                 );
+                                if (replaced) {
+                                    map.removeMarker(replaced);
+                                    map.trigger("marker-deleted", replaced);
+                                }
                                 map.createMarker(
                                     marker.type as string,
                                     marker.loc,
                                     undefined,
-                                    marker.link,
                                     marker.id,
-                                    marker.layer
+                                    marker.link,
+                                    marker.layer,
+                                    true,
+                                    marker.command,
+                                    marker.description,
+                                    marker.minZoom,
+                                    marker.maxZoom,
+                                    marker.tooltip
                                 );
                             }
                         } else {
@@ -834,7 +869,18 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                 b.setButtonText(t("Export")).onClick(() => {
                     let csv = [];
                     for (let { id: mapId, markers } of this.data.mapMarkers) {
-                        for (let { type, loc, link, layer, id } of markers) {
+                        for (let {
+                            type,
+                            loc,
+                            link,
+                            layer,
+                            id,
+                            description,
+                            minZoom,
+                            maxZoom,
+                            tooltip,
+                            command
+                        } of markers) {
                             csv.push([
                                 mapId,
                                 type,
@@ -842,7 +888,12 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
                                 loc[1],
                                 link,
                                 layer,
-                                id
+                                id,
+                                description,
+                                minZoom,
+                                maxZoom,
+                                tooltip,
+                                command ?? false
                             ]);
                         }
                     }
