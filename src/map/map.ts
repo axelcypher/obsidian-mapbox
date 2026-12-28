@@ -836,7 +836,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                 overlay.layer === this.currentGroup.id
         );
         overlays.sort((a, b) => {
-            return a.radiusInMeters - b.radiusInMeters;
+            return a.radius - b.radius;
         });
 
         return overlays;
@@ -996,21 +996,10 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                             }
                             try {
                                 overlay.data.color = modal.tempOverlay.color;
-                                overlay.data.radius = modal.tempOverlay.radius;
+                                overlay.setRadius(modal.tempOverlay.radius);
                                 overlay.data.desc = modal.tempOverlay.desc;
                                 overlay.data.tooltip =
                                     modal.tempOverlay.tooltip;
-                                let newRadius = convert(
-                                    Number(overlay.data.radius)
-                                )
-                                    .from((overlay.data.unit as Length) ?? "m")
-                                    .to(this.type == "image" ? this.unit : "m");
-
-                                if (this.type == "image") {
-                                    newRadius = newRadius / this.scale;
-                                }
-
-                                overlay.leafletInstance.setRadius(newRadius);
                                 overlay.leafletInstance.setStyle({
                                     color: overlay.data.color
                                 });
@@ -1269,7 +1258,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
         if (!this.overlays.length) return;
         this.log(`Sorting overlays.`);
         this.overlays.sort((a, b) => {
-            return b.radiusInMeters - a.radiusInMeters;
+            return b.radius - a.radius;
         });
 
         for (let overlay of this.overlays) {

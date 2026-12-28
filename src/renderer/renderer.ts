@@ -732,7 +732,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
                     loc: loc,
                     color: color,
                     unit: unit && unit.length ? (unit as Length) : undefined,
-                    layer: this.params.layers[0],
+                    layer: this.map.currentGroup?.id,
                     desc: desc,
                     id: id,
                     mutable: false

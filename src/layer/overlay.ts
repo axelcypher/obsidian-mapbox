@@ -15,13 +15,21 @@ export class Overlay extends Layer<L.Circle> {
 
     popup = popup(this.map, this);
 
+    /** Circles drawn on an image map are saved as they are on the image, without its scale. */
+    private get isDrawnOnImage() {
+        return this.map.type == "image" && this.mutable !== false;
+    }
+    /** In the unit of the map, as measured there. */
+    private get length() {
+        const { radius, unit = "m" } = this.data;
+        if (this.isDrawnOnImage) return radius * this.map.scale;
+        if (unit === this.map.unit) return radius;
+        return convert(radius).from(unit).to(this.map.unit);
+    }
+    /** As it is drawn: in meters, or in pixels of an image map. */
     get radius() {
-        let radius = this.radiusInMeters;
-        if (this.map.type == "image") {
-            radius = convert(radius).from("m").to(this.map.unit);
-            radius = radius / this.map.scale;
-        }
-        return radius;
+        if (this.map.type != "image") return this.radiusInMeters;
+        return this.length / this.map.scale;
     }
     setRadius(radius: number) {
         this.data.radius = radius;
@@ -73,12 +81,7 @@ export class Overlay extends Layer<L.Circle> {
     }
 
     get description() {
-        let radius = convert(this.data.radius)
-            .from(this.data.unit)
-            .to(this.map.unit);
-        if (this.type == "image") {
-            radius = radius * this.map.scale;
-        }
+        const radius = this.length;
         if (this.data.desc) {
             return (
                 this.data.desc +
@@ -102,7 +105,7 @@ export class Overlay extends Layer<L.Circle> {
     constructor(public map: BaseMapType, public data: SavedOverlayData) {
         super();
         this.leafletInstance = L.circle(L.latLng(this.data.loc), {
-            radius: this.radiusInMeters,
+            radius: this.radius,
             color: this.color
         });
 
@@ -201,7 +204,10 @@ export class Overlay extends Layer<L.Circle> {
     /** As JSON, which is YAML as well: a color like #ff8800 or a comma in the description would be misread otherwise. */
     toCodeBlock() {
         const { radius, unit, desc } = this.data;
-        const properties = [this.color, this.loc, `${radius} ${unit ?? "m"}`];
+        const length = this.isDrawnOnImage
+            ? `${this.length} ${this.map.unit}`
+            : `${radius} ${unit ?? "m"}`;
+        const properties = [this.color, this.loc, length];
         if (desc) properties.push(desc);
         return JSON.stringify(properties);
     }
