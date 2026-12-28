@@ -25,6 +25,10 @@ import t from "src/l10n/locale";
 
 const locale = window.moment.locale;
 
+/** An empty field is no limit. */
+const readZoom = (value: string) =>
+    !value.trim() || isNaN(Number(value)) ? null : Number(value);
+
 export class MarkerContextModal extends Modal {
     deleted: boolean = false;
     tempMarker: Marker;
@@ -185,7 +189,7 @@ export class MarkerContextModal extends Modal {
                     if (this.tempMarker.minZoom != null)
                         text.setValue(`${this.tempMarker.minZoom}`);
                     text.onChange((v) => {
-                        this.tempMarker.minZoom = Number(v);
+                        this.tempMarker.minZoom = readZoom(v);
                     });
                 });
             new Setting(this.contentEl)
@@ -214,7 +218,7 @@ export class MarkerContextModal extends Modal {
                         }
                     };
                     text.onChange((v) => {
-                        this.tempMarker.maxZoom = Number(v);
+                        this.tempMarker.maxZoom = readZoom(v);
                     });
                     if (this.tempMarker.maxZoom != null)
                         text.setValue(`${this.tempMarker.maxZoom}`);

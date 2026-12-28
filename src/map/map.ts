@@ -493,12 +493,14 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     beginOverlayDrawingContext(original: L.LeafletMouseEvent, marker?: Marker) {
         this.startDrawingContext();
 
-        this.tempCircle = L.circle(original.latlng, {
+        const circle = L.circle(original.latlng, {
             radius: 1,
             color: this.options.overlayColor
         });
+        this.tempCircle = circle;
         this.leafletInstance.once("click", async () => {
-            if (this.tempCircle) {
+            // it is another one after this one was cancelled
+            if (this.tempCircle == circle) {
                 this.log(`Overlay drawing complete.`);
                 this.tempCircle.remove();
 
@@ -522,7 +524,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                 });
 
                 this.trigger("should-save");
-                this.leafletInstance.off("mousemove");
+                this.stopDrawingContext();
             }
         });
         this.leafletInstance.on("mousemove", (evt: L.LeafletMouseEvent) => {
@@ -1351,10 +1353,14 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     updateMarkerIcons() {
         /** Add New Marker Types To Filter List */
         this.markerIcons.forEach(({ type }) => {
-            if (!this.markerIcons.has(type)) {
-                this.displaying.set(type, true);
-                this.currentGroup.markers[type] = L.layerGroup();
-            }
+            if (!this.displaying.has(type)) this.displaying.set(type, true);
+            this.mapLayers.forEach(({ group, markers, overlays }) =>
+                [markers, overlays].forEach((groups) => {
+                    if (groups[type]) return;
+                    groups[type] = L.layerGroup();
+                    group.addLayer(groups[type]);
+                })
+            );
         });
 
         this.markers.forEach((marker) => {

@@ -135,9 +135,7 @@ test("a new type that is not saved does not exist", async () => {
     assert.deepEqual(await typesOf(vault), [["city", "anchor"]]);
 });
 
-test("a marker of a type that was added while the map is open is shown", {
-    todo: "BUG MB-23: open maps get no group for new types, the marker only appears the next time"
-}, async () => {
+test("a marker of a type that was added while the map is open is shown", async () => {
     const vault = await vaultWith();
     const { map } = await vault.open("Map.md");
     const dialog = await typeDialog(vault);

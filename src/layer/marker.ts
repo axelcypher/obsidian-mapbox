@@ -455,8 +455,11 @@ export class Marker extends Layer<DivIconMarker> {
                     this.hide();
                 }
 
-                if (this.tooltip === "always") {
+                if (this.tooltip === "always" && this.target) {
                     this.popup.open(this.target.display);
+                } else if (this.tooltip === "always") {
+                    // there is no text any more, and `close` leaves these open
+                    this.popup.leafletInstance?.remove();
                 } else {
                     this.popup.close();
                 }
@@ -477,8 +480,14 @@ export class Marker extends Layer<DivIconMarker> {
             });
         }
         if (!x || !x.length) {
-            if (this.description && this.description.length)
-                this.target = new Text(this.description);
+            this._link = x;
+            if (this.command) {
+                this.target = new Command(x, this.map.plugin.app);
+            } else {
+                this.target = this.description?.length
+                    ? new Text(this.description)
+                    : undefined;
+            }
             return;
         }
         if (!this.target || this.target instanceof Text) {
@@ -531,7 +540,12 @@ export class Marker extends Layer<DivIconMarker> {
         return this._type;
     }
     set type(x: string) {
+        const old = this.displayed ? this.group : null;
         this._type = x;
+        if (old && this.group && old != this.group) {
+            old.removeLayer(this.leafletInstance);
+            this.group.addLayer(this.leafletInstance);
+        }
         if (this.leafletInstance.options?.icon) {
             this.leafletInstance.options.icon.setData({
                 type: `${x}`

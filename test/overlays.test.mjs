@@ -63,13 +63,22 @@ test("Escape stops drawing without a circle", async () => {
     assert.deepEqual(shownCircles(map), []);
 });
 
-test("after Escape only one circle is drawn", { todo: "BUG MB-47: every cancelled circle adds another one to the next" }, async () => {
+test("after Escape only one circle is drawn", async () => {
     const { vault, map, saved } = await openMap();
     await fire(map, "contextmenu", [40, 10], "Shift");
     vault.app.press("Escape");
     await settle();
     await drawCircle(map, [50, 10], [51, 10]);
     assert.equal((await saved()).length, 1);
+});
+
+test("a circle does not belong to the marker of a cancelled one", async () => {
+    const { vault, map, saved } = await openMap({ markers: [marker("a", [40, 10])] });
+    await fire(map.markers[0], "contextmenu", [40, 10], "Shift");
+    vault.app.press("Escape");
+    await settle();
+    await drawCircle(map, [50, 10], [51, 10]);
+    assert.deepEqual((await saved()).map((o) => [o.loc, o.marker]), [[[50, 10], null]]);
 });
 
 test("a circle drawn around a marker follows it, also after a restart", async () => {

@@ -149,9 +149,7 @@ test("copied coordinates can be used in a note, whatever the language", {
     assert.deepEqual(JSON.parse(`[${clipboard.text}]`), [51.1235, -11.9876]);
 });
 
-test("a marker still opens its note after a circle was drawn", {
-    todo: "BUG MB-24: the map stays in drawing mode"
-}, async () => {
+test("a marker still opens its note after a circle was drawn", async () => {
     const { vault, map } = await openMap([marker("a", [51, 11], { link: "Note" })]);
     await drawCircle(map, [50, 10], [50, 12]);
     await fire(map.markers[0], "click");
@@ -244,17 +242,20 @@ test("a command is chosen by its name and saved by its ID", async () => {
     assert.deepEqual(vault.app.executed, ["daily"]);
 });
 
-test("the link of a marker can be removed", {
-    todo: "BUG MB-19: an empty link is ignored"
-}, async () => {
+test("the link of a marker can be removed", async () => {
     const { map, saved } = await openMap([marker("a", [51, 11], { link: "Note" })]);
     await edit(map.markers[0], (dialog) => setting(dialog, "Note to Open")[0].enter(""));
     assert.equal((await saved())[0].link || null, null);
 });
 
-test("the tooltip can always be shown before the marker has a text", {
-    todo: "BUG MB-20: this ends in an error, and the change is not saved"
-}, async () => {
+test("a tooltip that is always shown goes away with the text of the marker", async () => {
+    const { map, saved } = await openMap([marker("a", [51, 11], { link: "Note", tooltip: "always" })]);
+    await edit(map.markers[0], (dialog) => setting(dialog, "Note to Open")[0].enter(""));
+    assert.equal(popupText(map), "");
+    assert.equal((await saved())[0].tooltip, "always");
+});
+
+test("the tooltip can always be shown before the marker has a text", async () => {
     const { map, saved } = await openMap([marker("a", [51, 11])]);
     await edit(map.markers[0], async (dialog) => {
         await advanced(dialog);
@@ -263,9 +264,7 @@ test("the tooltip can always be shown before the marker has a text", {
     assert.equal((await saved())[0].tooltip, "always");
 });
 
-test("a zoom limit can be removed", {
-    todo: "BUG MB-22: an empty field is saved as 0, and the marker disappears"
-}, async () => {
+test("a zoom limit can be removed", async () => {
     const { map, saved } = await openMap([marker("a", [51, 11], { minZoom: 1, maxZoom: 9 })], { lines: ["defaultZoom: 5"] });
     await edit(map.markers[0], async (dialog) => {
         await advanced(dialog);
@@ -275,9 +274,7 @@ test("a zoom limit can be removed", {
     assert.equal(shownMarkers(map).length, 1);
 });
 
-test("a marker whose type was changed can be deleted", {
-    todo: "BUG MB-21: it is taken out of the group of its new type, but it is still in the old one"
-}, async () => {
+test("a marker whose type was changed can be deleted", async () => {
     const { map, saved } = await openMap([marker("a", [51, 11])]);
     await edit(map.markers[0], (dialog) => setting(dialog, "Marker Type")[0].enter("city"));
     await pick(map.markers[0], "Delete Marker");
