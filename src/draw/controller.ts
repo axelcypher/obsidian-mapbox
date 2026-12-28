@@ -107,6 +107,11 @@ export class DrawingController {
         }
         this.stopDrawing();
     }
+    /** Throws away the unfinished shape. */
+    cancelShape() {
+        this.shape?.remove();
+        this.stopDrawing();
+    }
     startDragging() {
         this.stopDrawing();
         this.isDragging = true;

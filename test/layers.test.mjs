@@ -83,12 +83,20 @@ for (const [change, image] of [["was renamed", "[[c.png]]"], ["got a name for th
     });
 }
 
-test("an image with a percent sign in its name is shown", {
-    todo: "BUG MB-40: the name is decoded like a web address and the map stays empty"
-}, async () => {
+test("an image with a percent sign in its name is shown", async () => {
     const vault = await vaultWith(["image: [[Plan 100%.png]]", BOUNDS]);
     vault.app.vault.add("Plan 100%.png", "");
     assert.equal(pictures((await vault.open("Map.md")).map).length, 1);
+});
+
+test("markers on an image with a percent sign in its name are still there after a restart", async () => {
+    let vault = await vaultWith(["image: [[Plan 100%.png]]", BOUNDS]);
+    vault.app.vault.add("Plan 100%.png", "");
+    const page = await vault.open("Map.md");
+    await addMarker(page.map, [10, 10]);
+    await page.close();
+    vault = await vault.restart();
+    assert.deepEqual(shownMarkers((await vault.open("Map.md")).map), [[10, 10]]);
 });
 
 /** Runs something that leaves a failed promise behind, which would fail the test. */
@@ -268,9 +276,7 @@ test("all marker types can be hidden and shown at once, with the circles of thei
     assert.deepEqual(shown(), [[[10, 10]], []]);
 });
 
-test("all markers can still be brought into view after one of them got another type", {
-    todo: "BUG MB-51: the old type counts as hidden from then on, its markers are left out"
-}, async () => {
+test("all markers can still be brought into view after one of them got another type", async () => {
     const vault = await vaultWith([], [marker("a", [10, 10]), marker("b", [12, 12]), marker("c", [40, 40])], CITY);
     const { map } = await vault.open("Map.md");
     await edit(map.markers[0], (dialog) => setting(dialog, "Marker Type")[0].enter("city"));
@@ -290,9 +296,7 @@ test("a hidden marker type stays hidden when the zoom changes", async () => {
     assert.deepEqual(shownMarkers((await zoomed()).map), []);
 });
 
-test("a marker type comes back with all its markers, also after a change of the zoom", {
-    todo: "BUG MB-50: a marker with zoom limits stays away until the zoom changes again"
-}, async () => {
+test("a marker type comes back with all its markers, also after a change of the zoom", async () => {
     const { map, press } = await zoomed();
     press("City");
     assert.deepEqual(shownMarkers(map), [[10, 10]]);

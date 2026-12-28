@@ -102,16 +102,35 @@ test("an unreadable GeoJSON file is reported, the others are shown", async () =>
 });
 
 for (const [what, content] of [["without properties", JSON.stringify({ type: "Feature", geometry: LINE, properties: null })], ["that is only a geometry", JSON.stringify(LINE)]]) {
-    test(`a GeoJSON file ${what} is shown`, {
-        todo: "BUG MB-48: allowed by the format, but the file is rejected with an error"
-    }, async () => {
+    test(`a GeoJSON file ${what} is shown`, async () => {
         assert.deepEqual(lines(await openMap({ "a.json": content }, "geojson: [[a.json]]")), [2]);
     });
 }
 
-test("a feature that only has a description shows it when pointed at", {
-    todo: "BUG MB-48: the README names the description as a title as well, an empty box appears"
-}, async () => {
+test("a GeoJSON file that is only a point is shown, and lines without properties get the color of the block", async () => {
+    const files = { "a.json": JSON.stringify(POINT), "b.json": JSON.stringify({ type: "Feature", geometry: LINE, properties: null }) };
+    const map = await openMap(files, "geojson:", "  - [[a.json]]", "  - [[b.json]]", "geojsonColor: '#00FF00'");
+    assert.deepEqual(shownMarkers(map), [[50, 10]]);
+    const layers = map.geojsonLayer.getLayers().flatMap((l) => l.getLayers());
+    assert.deepEqual(layers.flatMap((l) => (l instanceof L.Polyline ? l.options.color : [])), ["#00FF00"]);
+    for (const layer of layers) await fire(layer, "mouseover", [50, 10]);
+    assert.equal(popupText(map), "");
+});
+
+for (const [what, files, ...more] of [
+    ["without a file", {}],
+    ["with an empty file", { "a.json": '{"type": "FeatureCollection", "features": []}' }, "geojson: [[a.json]]"]
+]) {
+    test(`\`zoomFeatures\` ${what} leaves the view as it is`, async () => {
+        const map = await openMap(files, "lat: 50", "long: 10", "zoomFeatures: true", ...more);
+        map.rendered = true;
+        map.resetZoom();
+        const { lat, lng } = map.leafletInstance.getCenter();
+        assert.deepEqual([Math.round(lat), Math.round(lng)], [50, 10]);
+    });
+}
+
+test("a feature that only has a description shows it when pointed at", async () => {
     const map = await openMap({ "a.json": feature(LINE, { description: "Old road" }) }, "geojson: [[a.json]]");
     await fire(layerOf(map), "mouseover", [50, 10]);
     assert.equal(popupText(map), "Old road");

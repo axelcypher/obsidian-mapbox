@@ -323,17 +323,19 @@ export class ArrowControl extends FontAwesomeControl {
             drawControl.map.leafletInstance
         );
     }
+    setActive(active: boolean) {
+        if (active) {
+            this.controlEl.addClass("active");
+        } else {
+            this.controlEl.removeClass("active");
+        }
+        this.drawControl.controller.setArrowContext(active);
+    }
     //Complete and save
     onClick(evt: MouseEvent) {
         evt.stopPropagation();
 
-        if (this.active) {
-            this.controlEl.removeClass("active");
-            this.drawControl.controller.setArrowContext(false);
-        } else {
-            this.controlEl.addClass("active");
-            this.drawControl.controller.setArrowContext(true);
-        }
+        this.setActive(!this.active);
 
         /* this.drawControl.controller.newShape(
             this.drawControl.controller.shape.newInstance()

@@ -32,8 +32,10 @@ export class CreateMarkerModal extends Modal {
         this.marker = marker;
         this.plugin = plugin;
 
-        this.tempMarker = { ...this.marker };
-        if (!this.tempMarker.tags) this.tempMarker.tags = [];
+        this.tempMarker = {
+            ...this.marker,
+            tags: [...(this.marker.tags ?? [])]
+        };
         this.containerEl.addClass("leaflet-settings-modal");
     }
     get data() {

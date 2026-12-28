@@ -182,9 +182,7 @@ test("a type cannot be saved with the name of another one, without a name or wit
     }
 });
 
-test("a tag added to a type is gone after cancelling", {
-    todo: "BUG MB-42: the dialog changes the list of tags of the type itself"
-}, async () => {
+test("a tag added to a type is gone after cancelling", async () => {
     const vault = await vaultWith();
     const dialog = await typeDialog(vault, "city");
     const [field, add] = setting(dialog.modal.contentEl, "Associate Tags");
@@ -372,8 +370,6 @@ test("a tile server that no longer exists is replaced, any other one is kept", a
     assert.doesNotMatch(replaced, /stamen/);
 });
 
-test("the tile server that no longer exists is also replaced after version 5", {
-    todo: "BUG MB-41: only the hint appears, the server is not replaced"
-}, async () => {
+test("the tile server that no longer exists is also replaced after version 5", async () => {
     assert.doesNotMatch((await tilesAfter(5, STAMEN, STAMEN)).join(), /stamen/);
 });

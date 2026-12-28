@@ -143,7 +143,7 @@ test("undo takes back the last corner of a line or polygon", async () => {
     assert.deepEqual(await d.points(), [[[0, 0], [0, 10], [10, 10]], [[0, 0], [0, 10], [10, 10]]]);
 });
 
-test("undo takes back a rectangle", { todo: "BUG MB-43: undo does nothing for rectangles" }, async () => {
+test("undo takes back a rectangle", async () => {
     const d = await Drawing.on();
     await d.tool("rectangle");
     await d.click([0, 0], [10, 10], [20, 20], [30, 30]);
@@ -152,7 +152,44 @@ test("undo takes back a rectangle", { todo: "BUG MB-43: undo does nothing for re
     assert.equal((await d.saved()).length, 1);
 });
 
-test("cancel throws the unfinished shape away", { todo: "BUG MB-45: cancel saves the unfinished shape" }, async () => {
+test("undo leaves rectangles alone that were there before", async () => {
+    const corners = [[10, 0], [10, 10], [0, 10], [0, 0]];
+    const d = await Drawing.on({ shapes: [shape("rectangle", "red", ...corners)] });
+    await d.tool("rectangle");
+    await d.click([20, 20], [30, 30]);
+    for (let i = 0; i < 3; i++) await d.button("rectangle", "undo");
+    assert.deepEqual(await d.points(), [corners]);
+});
+
+test("undo takes back the first corner of a rectangle before a finished one", async () => {
+    const d = await Drawing.on();
+    await d.tool("rectangle");
+    await d.click([0, 0], [10, 10], [20, 20]);
+    await d.button("rectangle", "undo");
+    await d.click([40, 40], [50, 50]);
+    assert.deepEqual((await d.points()).map((p) => p[3]), [[0, 0], [40, 40]]);
+    await d.button("rectangle", "undo");
+    await d.button("rectangle", "undo");
+    assert.deepEqual(await d.saved(), []);
+});
+
+test("cancel keeps what is finished, and drawing goes on afterwards", async () => {
+    const d = await Drawing.on();
+    await d.tool("rectangle");
+    await d.click([0, 0], [10, 10], [20, 20]);
+    await d.button("rectangle", "cancel");
+    await d.tool("polyline");
+    await d.click([0, 0], [0, 10], [5, 10]);
+    await d.button("polyline", "cancel");
+    assert.deepEqual((await d.saved()).map((s) => s.type), ["rectangle"]);
+    await d.click([1, 1], [2, 2]);
+    await d.tool("polyline");
+    await d.click([0, 0], [0, 10]);
+    await d.tool("done");
+    assert.deepEqual((await d.saved()).map((s) => s.type).sort(), ["polyline", "rectangle"]);
+});
+
+test("cancel throws the unfinished shape away", async () => {
     const d = await Drawing.on();
     await d.tool("polygon");
     await d.click([0, 0], [0, 10], [10, 10]);
@@ -193,9 +230,7 @@ test("the arrows of a line are added, turned round and removed by clicking, and 
     assert.deepEqual(await arrows(), [false, false]);
 });
 
-test("a line stays as it is when it is clicked after the tool for arrows was left", {
-    todo: "BUG MB-52: the tool for arrows stays active after Done"
-}, async () => {
+test("a line stays as it is when it is clicked after the tool for arrows was left", async () => {
     const d = await Drawing.on({ shapes: [shape("polyline", "red", [0, 0], [0, 5])] });
     await d.tool("polyline");
     await d.button("polyline", "arrow");

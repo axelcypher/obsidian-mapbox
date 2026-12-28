@@ -382,7 +382,7 @@ export default class ObsidianLeaflet extends Plugin {
 
         if (
             this.data.version?.major != null &&
-            this.data.version?.major < 5 &&
+            this.data.version?.major < 6 &&
             (this.data.defaultTile.contains("stamen-tiles") ||
                 this.data.defaultTileDark.contains("stamen-tiles"))
         ) {
@@ -412,37 +412,6 @@ export default class ObsidianLeaflet extends Plugin {
             }
             if (this.data.defaultAttribution.contains("Stamen Design")) {
                 this.data.defaultAttribution = DEFAULT_ATTRIBUTION;
-            }
-        }
-        if (
-            this.data.version?.major != null &&
-            this.data.version?.major < 6 &&
-            (this.data.defaultTile.contains("stamen") ||
-                this.data.defaultTileDark.contains("stamen"))
-        ) {
-            new Notice(
-                createFragment((e) => {
-                    e.createSpan({
-                        text: "Obsidian Leaflet: OpenStreetMap has restricted the use of its tile server in Obsidian."
-                    });
-                    e.createEl("br");
-                    e.createEl("br");
-                    e.createSpan({
-                        text: "Going forward, the default tile server will be "
-                    });
-                    e.createEl("a", {
-                        href: "http://maps.stamen.com/#terrain/12/37.7706/-122.3782",
-                        text: "Stamen Terrain"
-                    });
-                    e.createSpan({ text: "." });
-                }),
-                0
-            );
-            if (this.data.defaultTile.contains("openstreetmap")) {
-                this.data.defaultTile = DEFAULT_TILE_SERVER;
-            }
-            if (this.data.defaultTileDark.contains("openstreetmap")) {
-                this.data.defaultTileDark = DEFAULT_TILE_SERVER;
             }
         }
         this.data.previousVersion = this.manifest.version;
@@ -675,7 +644,7 @@ export default class ObsidianLeaflet extends Plugin {
                 loc,
                 undefined,
                 undefined,
-                file.basename
+                this.app.metadataCache.fileToLinktext(file, "", true)
             );
             marker.leafletInstance.closeTooltip();
         });

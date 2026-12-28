@@ -1,6 +1,6 @@
 import { App, Events, Notice } from "obsidian";
 
-import { parseLink } from "../utils";
+import { decodeLink, parseLink } from "../utils";
 import { ImageLayerData } from "../types";
 import t from "src/l10n/locale";
 
@@ -45,7 +45,7 @@ export default class Loader extends Events {
         });
     }
     async getLink(url: string) {
-        url = decodeURIComponent(url);
+        url = decodeLink(url);
         let type: "link" | "file";
         let link: string, alias: string;
         try {
