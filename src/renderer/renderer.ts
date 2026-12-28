@@ -35,6 +35,7 @@ import {
     OVERLAY_TAG_REGEX,
     DEFAULT_BLOCK_PARAMETERS,
     parseLink,
+    readZoom,
     getHeight,
     getHex,
     VIEW_TYPE,
@@ -770,26 +771,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 new Notice(t("Could not parse longitude"));
                 continue;
             }
-            let min, max;
-            if (
-                minZoom == null ||
-                minZoom.length == 0 ||
-                isNaN(Number(minZoom))
-            ) {
-                min = undefined;
-            } else {
-                min = Number(minZoom);
-            }
-            if (
-                maxZoom == null ||
-                maxZoom.length == 0 ||
-                isNaN(Number(maxZoom))
-            ) {
-                max = undefined;
-            } else {
-                max = Number(maxZoom);
-            }
-
             link = parseLink(link);
 
             if (
@@ -808,19 +789,20 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 false,
                 null,
                 description,
-                min,
-                max
+                readZoom(minZoom),
+                readZoom(maxZoom)
             ]);
         }
         for (let marker of this.params.commandMarker ?? []) {
-            /* type, lat, long, link, layer, */
+            /* type, lat, long, link, description, minZoom, maxZoom, layer */
             const { data } = parseCSV<string>(marker);
             if (!data.length) {
                 new Notice(t("No data for marker %1.", marker));
                 continue;
             }
 
-            let [type, lat, long, link, layer, minZoom, maxZoom] = data[0];
+            let [type, lat, long, link, description, minZoom, maxZoom, layer] =
+                data[0];
 
             if (!type || !type.length || type === "undefined") {
                 type = "default";
@@ -833,18 +815,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 new Notice("Could not parse longitude");
                 continue;
             }
-            let min, max;
-            if (isNaN(Number(minZoom))) {
-                min = undefined;
-            } else {
-                min = Number(minZoom);
-            }
-            if (isNaN(Number(maxZoom))) {
-                max = undefined;
-            } else {
-                max = Number(maxZoom);
-            }
-
             if (!link || !link.length || link === "undefined") {
                 link = undefined;
             } else if (/\[\[[\s\S]+\]\]/.test(link)) {
@@ -854,9 +824,9 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
             //find command id
             const commands = this.app.commands.listCommands();
-            const { id } = commands.find(
-                ({ name: n, id }) => n == link || id == link
-            );
+            const id =
+                commands.find(({ name: n, id }) => n == link || id == link)
+                    ?.id ?? link;
 
             if (!layer || !layer.length || layer === "undefined") {
                 layer = undefined;
@@ -869,9 +839,9 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 layer,
                 true,
                 null,
-                null,
-                min,
-                max
+                description,
+                readZoom(minZoom),
+                readZoom(maxZoom)
             ]);
         }
         return markers;

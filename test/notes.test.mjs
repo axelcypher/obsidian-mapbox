@@ -118,9 +118,7 @@ for (const [name, block, expected] of [
     });
 }
 
-test("`markerTag: a, b` in one line finds the notes with both tags", {
-    todo: "BUG MB-28: a single line is taken as one tag called \"a, b\""
-}, async () => {
+test("`markerTag: a, b` in one line finds the notes with both tags", async () => {
     assert.deepEqual(latitudes(await openMap("markerTag: city, port", TAGGED, { index: INDEX })), [2]);
 });
 

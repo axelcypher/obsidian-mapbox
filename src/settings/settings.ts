@@ -15,6 +15,7 @@ import {
     getIcon,
     getId,
     iconNames,
+    readZoom,
     removeValidationError,
     setValidationError,
     getMarkerIcon,
@@ -672,12 +673,10 @@ export class ObsidianLeafletSettingTab extends PluginSettingTab {
             };
         }
         const [description, minZoom, maxZoom, tooltip, command] = columns;
-        const zoom = (value: string) =>
-            !value?.trim() || isNaN(Number(value)) ? null : Number(value);
         return {
             description: description || null,
-            minZoom: zoom(minZoom),
-            maxZoom: zoom(maxZoom),
+            minZoom: readZoom(minZoom),
+            maxZoom: readZoom(maxZoom),
             tooltip: ["always", "hover", "never"].includes(tooltip)
                 ? (tooltip as TooltipDisplay)
                 : "hover",

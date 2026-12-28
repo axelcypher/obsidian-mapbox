@@ -10,6 +10,7 @@ import type {
 import { PathSuggestionModal } from "./path";
 import { CommandSuggestionModal } from "./command";
 import {
+    readZoom,
     removeValidationError,
     setValidationError
 } from "src/utils";
@@ -19,10 +20,6 @@ import { UNIT_NAME_ALIASES } from "src/utils";
 import { Overlay } from "src/layer";
 
 import t from "src/l10n/locale";
-
-/** An empty field is no limit. */
-const readZoom = (value: string) =>
-    !value.trim() || isNaN(Number(value)) ? null : Number(value);
 
 export class MarkerContextModal extends Modal {
     deleted: boolean = false;
