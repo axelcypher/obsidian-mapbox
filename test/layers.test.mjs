@@ -76,9 +76,7 @@ test("every image is a layer with its own markers and circles", async () => {
 });
 
 for (const [change, image] of [["was renamed", "[[c.png]]"], ["got a name for the list of layers", "[[a.png|North]]"]]) {
-    test(`markers are still shown after the image ${change}`, {
-        todo: "BUG MB-16: markers belong to the text of the link and are in no layer after a change"
-    }, async () => {
+    test(`markers are still shown after the image ${change}`, async () => {
         const vault = await vaultWith([`image: ${image}`, BOUNDS], [marker("a", [10, 10], { layer: layerOf("[[a.png]]") })]);
         vault.app.vault.add("c.png", "");
         assert.deepEqual(shownMarkers((await vault.open("Map.md")).map), [[10, 10]]);
@@ -116,9 +114,7 @@ test("the markers of a map stay saved while its image is missing", async () => {
     assert.deepEqual((await vault.savedMap("one")).markers.map((m) => [m.id, m.loc, m.layer]), [["a", [10, 10], saved.layer]]);
 });
 
-test("a missing image does not hide the other images of the map", {
-    todo: "BUG MB-27: the others are only loaded after the first one"
-}, async () => {
+test("a missing image does not hide the other images of the map", async () => {
     const map = await openMap(["image:", "  - [[gone.png]]", "  - [[b.png]]", BOUNDS]);
     assert.deepEqual(pictures(map), ["app://local/b.png"]);
 });
@@ -136,15 +132,22 @@ test("tile servers are layers next to the default one, or replace it", async () 
     assert.deepEqual(pictures(map), [TILES]);
 });
 
-test("a marker on another tile server is shown again after a restart", {
-    todo: "BUG MB-13: the address of the layer is changed while loading and the marker is in no layer"
-}, async () => {
+test("a marker on another tile server is shown again after a restart", async () => {
     const vault = await vaultWith([`tileServer: ${TILES}`, "osmLayer: false"]);
     const page = await vault.open("Map.md");
     await addMarker(page.map, [30, 30]);
     assert.deepEqual(shownMarkers(page.map), [[30, 30]]);
     await page.close();
     assert.deepEqual(shownMarkers((await (await vault.restart()).open("Map.md")).map), [[30, 30]]);
+});
+
+test("a marker of an image that is no longer in the block is shown, but keeps its layer", async () => {
+    const layer = layerOf("[[old.png]]");
+    const vault = await vaultWith(["image: [[a.png]]", BOUNDS], [marker("a", [10, 10], { layer })]);
+    const { map } = await vault.open("Map.md");
+    assert.deepEqual(shownMarkers(map), [[10, 10]]);
+    await addMarker(map, [20, 20]);
+    assert.deepEqual((await vault.savedMap("one")).markers.map((m) => m.layer), [layer, layerOf("[[a.png]]")]);
 });
 
 test("tiles laid over the map are on from the start or can be switched on", async () => {
@@ -180,16 +183,12 @@ test("without a place the image covers an image map completely", async () => {
     assert.deepEqual(bounds, ["0,0,100,100", "0,0,100,100"]);
 });
 
-test("without a place the image covers the first view of a real map", {
-    todo: "BUG MB-36: the view is asked for before there is one, and the whole map stays empty"
-}, async () => {
+test("without a place the image covers the first view of a real map", async () => {
     const map = await openMap(["imageOverlay:", "  - [ [[a.png|Old plan]] ]"], [marker("a", [10, 10])]);
     assert.deepEqual(shownMarkers(map), [[10, 10]]);
 });
 
-test("a map is shown although an image laid over it is missing", {
-    todo: "BUG MB-27: the map waits for the image and never appears"
-}, async () => {
+test("a map is shown although an image laid over it is missing", async () => {
     const map = await openMap(["imageOverlay:", "  - [ [[gone.png]], [20, 30], [10, 40] ]"], [marker("a", [10, 10])]);
     assert.deepEqual(shownMarkers(map), [[10, 10]]);
 });

@@ -807,6 +807,12 @@ Marker data may be exportable to a CSV file. This data takes the following forma
 | -------- | ----------- | -------- | --------- | ----------- | ------------ | --------- |
 | Map ID   | Marker Type | Latitude | Longitude | Marker Link | Marker Layer | Marker ID |
 
+| Column 8    | Column 9     | Column 10    | Column 11                      | Column 12                                    |
+| ----------- | ------------ | ------------ | ------------------------------ | -------------------------------------------- |
+| Description | Minimum Zoom | Maximum Zoom | Tooltip (always, hover, never) | `true`, if the link is an Obsidian command |
+
+Columns 8 to 12 may be missing altogether, as in files of older versions. A marker that already exists then keeps what it has.
+
 If left blank, Marker Type will default to "default".
 
 Marker layer may be kept blank if a map only has 1 layer.

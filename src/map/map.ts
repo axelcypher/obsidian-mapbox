@@ -32,6 +32,7 @@ import {
     formatNumber,
     getId,
     icon,
+    layerTarget,
     log,
     MODIFIER_KEY,
     TILE_SUBDOMAINS_SPILT
@@ -256,6 +257,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
             this.featureLayer.addTo(this.currentGroup.group);
             this.currentGroup.group.addTo(this.leafletInstance);
             this.tileOverlayLayer.addTo(this.leafletInstance);
+            this.addImageOverlays();
         });
 
         this.leafletInstance.on(
@@ -296,7 +298,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     get displayed() {
         return this.markers.filter(
             (marker) =>
-                (marker.layer === this.currentGroup.id || !marker.layer) &&
+                marker.mapLayer === this.currentGroup &&
                 this.displaying.get(marker.type)
         );
     }
@@ -493,12 +495,14 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     beginOverlayDrawingContext(original: L.LeafletMouseEvent, marker?: Marker) {
         this.startDrawingContext();
 
-        this.tempCircle = L.circle(original.latlng, {
+        const circle = L.circle(original.latlng, {
             radius: 1,
             color: this.options.overlayColor
         });
+        this.tempCircle = circle;
         this.leafletInstance.once("click", async () => {
-            if (this.tempCircle) {
+            // it is another one after this one was cancelled
+            if (this.tempCircle == circle) {
                 this.log(`Overlay drawing complete.`);
                 this.tempCircle.remove();
 
@@ -522,7 +526,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                 });
 
                 this.trigger("should-save");
-                this.leafletInstance.off("mousemove");
+                this.stopDrawingContext();
             }
         });
         this.leafletInstance.on("mousemove", (evt: L.LeafletMouseEvent) => {
@@ -623,9 +627,10 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                     console.error(e);
                     new Notice(
                         t("There was an error adding GPX to map") +
-                            ` ${this.id}`
+                            ` ${this.id}.` +
+                            `\n\n${alias ?? ""}`
                     );
-                    return;
+                    continue;
                 }
             }
 
@@ -649,24 +654,6 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
             }
         }
 
-        /** Add Image Overlays to Map */
-        if (this.imageOverlayData && this.imageOverlayData.length) {
-            this.onFirstLayerReady(() => {
-                this.addLayerControl();
-                this.leafletInstance.createPane("image-overlay");
-                for (let overlay of this.imageOverlayData) {
-                    let bounds = overlay.bounds.length
-                        ? overlay.bounds
-                        : this.bounds;
-
-                    const image = L.imageOverlay(overlay.data, bounds, {
-                        pane: "image-overlay"
-                    });
-
-                    this.layerControl.addOverlay(image, overlay.alias);
-                }
-            });
-        }
         if (this.options.tileOverlay && this.options.tileOverlay.length) {
             this.onFirstLayerReady(() => {
                 this.addLayerControl();
@@ -685,6 +672,29 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                     );
                 }
             });
+        }
+    }
+
+    /** Without a place, an image covers the first view, so this has to be set before. */
+    private addImageOverlays() {
+        if (!this.imageOverlayData?.length) return;
+        this.addLayerControl();
+        this.leafletInstance.createPane("image-overlay");
+        for (let overlay of this.imageOverlayData) {
+            const hasPlace = overlay.bounds.length > 0;
+            const image = L.imageOverlay(
+                overlay.data,
+                hasPlace ? overlay.bounds : this.bounds,
+                { pane: "image-overlay" }
+            );
+            if (!hasPlace) {
+                // the map gets its size when it is put into the note
+                this.leafletInstance.once("resize", () =>
+                    image.setBounds(this.bounds)
+                );
+            }
+
+            this.layerControl.addOverlay(image, overlay.alias);
         }
     }
 
@@ -794,26 +804,18 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
         this.leafletInstance.closePopup(popup);
     }
     distanceAlongPolylines(polylines: L.Polyline[]): string {
-        if (polylines.length == 1) {
-            const latlngs = polylines[0].getLatLngs() as L.LatLng[];
-            return this.distance(latlngs[0], latlngs[1]);
-        }
-        let total = 0;
-        for (const line of polylines) {
-            const latlngs = line.getLatLngs() as L.LatLng[];
-            total += this.leafletInstance.distance(latlngs[0], latlngs[1]);
-        }
-        let display = `${formatNumber(total * this.scale, DISTANCE_DECIMALS)}`;
-        if (this.options.distanceMultiplier !== 1) {
-            display += ` (${formatNumber(
-                total * this.scale * this.options.distanceMultiplier,
-                DISTANCE_DECIMALS
-            )})`;
-        }
-        return display + ` ${this.unit}`;
+        return this.distance(
+            ...polylines.map((line) => line.getLatLngs() as L.LatLng[])
+        );
     }
-    distance(latlng1: L.LatLng, latlng2: L.LatLng): string {
-        const dist = this.leafletInstance.distance(latlng1, latlng2);
+    /** The length of all these lines together. */
+    distance(...lines: L.LatLng[][]): string {
+        let dist = 0;
+        for (const line of lines) {
+            for (let i = 1; i < line.length; i++) {
+                dist += this.leafletInstance.distance(line[i - 1], line[i]);
+            }
+        }
         let display = `${formatNumber(dist * this.scale, DISTANCE_DECIMALS)}`;
         if (this.options.distanceMultiplier !== 1) {
             display += ` (${formatNumber(
@@ -831,10 +833,10 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
             (overlay) =>
                 overlay.mutable &&
                 overlay.isUnder(evt) &&
-                overlay.layer === this.currentGroup.id
+                overlay.mapLayer === this.currentGroup
         );
         overlays.sort((a, b) => {
-            return a.radiusInMeters - b.radiusInMeters;
+            return a.radius - b.radius;
         });
 
         return overlays;
@@ -994,21 +996,10 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                             }
                             try {
                                 overlay.data.color = modal.tempOverlay.color;
-                                overlay.data.radius = modal.tempOverlay.radius;
+                                overlay.setRadius(modal.tempOverlay.radius);
                                 overlay.data.desc = modal.tempOverlay.desc;
                                 overlay.data.tooltip =
                                     modal.tempOverlay.tooltip;
-                                let newRadius = convert(
-                                    Number(overlay.data.radius)
-                                )
-                                    .from((overlay.data.unit as Length) ?? "m")
-                                    .to(this.type == "image" ? this.unit : "m");
-
-                                if (this.type == "image") {
-                                    newRadius = newRadius / this.scale;
-                                }
-
-                                overlay.leafletInstance.setRadius(newRadius);
                                 overlay.leafletInstance.setStyle({
                                     color: overlay.data.color
                                 });
@@ -1166,8 +1157,23 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
         });
         contextMenu.showAtMouseEvent(evt.originalEvent);
     }
+    /** IDs of all layers of this map, also of those that are not built yet. */
+    protected abstract get layerIds(): string[];
+    /**
+     * The layer something is shown on that was saved with this one. The image may have another name in the list of layers
+     * by now. When there is no such layer any more, it is the first one.
+     */
+    findLayer(layer: string) {
+        const ids = this.layerIds;
+        if (ids.includes(layer) || this.isLayerBuilt(layer)) return layer;
+        const target = layerTarget(layer);
+        return ids.find((id) => layerTarget(id) === target) ?? ids[0];
+    }
+    private isLayerBuilt(layer: string) {
+        return this.mapLayers.some(({ id }) => id === layer);
+    }
     isLayerRendered(layer: string) {
-        return this.mapLayers.find(({ id }) => id === layer) ? true : false;
+        return this.isLayerBuilt(layer);
     }
     loadFeatureData(data: {
         geojsonData: { data: geojson.GeoJsonObject; alias?: string }[];
@@ -1209,10 +1215,28 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
         if (!marker) return;
 
         marker.remove();
+        marker.removed = true;
         this.markers = this.markers.filter(({ id }) => id != marker.id);
 
         this.trigger("markers-updated");
         this.trigger("should-save");
+    }
+    /** Takes the markers and circles with these IDs from the map. They are in a note, so nothing has to be saved. */
+    removeImmutable(...ids: string[]) {
+        const stays = ({ id, mutable }: Marker | Overlay) =>
+            mutable || !ids.includes(id);
+        this.markers
+            .filter((marker) => !stays(marker))
+            .forEach((marker) => {
+                marker.remove();
+                marker.removed = true;
+            });
+        this.overlays
+            .filter((overlay) => !stays(overlay))
+            .forEach((overlay) => overlay.remove());
+        this.markers = this.markers.filter(stays);
+        this.overlays = this.overlays.filter(stays);
+        this.trigger("markers-updated");
     }
     registerScope() {
         this.plugin.app.keymap.pushScope(this.escapeScope);
@@ -1267,7 +1291,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
         if (!this.overlays.length) return;
         this.log(`Sorting overlays.`);
         this.overlays.sort((a, b) => {
-            return b.radiusInMeters - a.radiusInMeters;
+            return b.radius - a.radius;
         });
 
         for (let overlay of this.overlays) {
@@ -1315,7 +1339,8 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     toProperties(): SavedMapData {
         return {
             id: this.id,
-            locked: this.options.lock,
+            /** Locked by hand; `lock: true` in the block does not have to be saved. */
+            locked: !!this.options.lock && !this.renderer.params.lock,
             lastAccessed: Date.now(),
             markers: this.markers
                 .filter(({ mutable }) => mutable)
@@ -1351,10 +1376,14 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     updateMarkerIcons() {
         /** Add New Marker Types To Filter List */
         this.markerIcons.forEach(({ type }) => {
-            if (!this.markerIcons.has(type)) {
-                this.displaying.set(type, true);
-                this.currentGroup.markers[type] = L.layerGroup();
-            }
+            if (!this.displaying.has(type)) this.displaying.set(type, true);
+            this.mapLayers.forEach(({ group, markers, overlays }) =>
+                [markers, overlays].forEach((groups) => {
+                    if (groups[type]) return;
+                    groups[type] = L.layerGroup();
+                    group.addLayer(groups[type]);
+                })
+            );
         });
 
         this.markers.forEach((marker) => {
@@ -1409,6 +1438,14 @@ export class RealMap extends BaseMap {
 
     get scale() {
         return convert(1).from("m").to(this.unit);
+    }
+    protected get layerIds() {
+        const servers = this.options.tileLayer
+            .map((server) => server.split("|")[0])
+            .filter((id) => id);
+        return this.options.osmLayer || !servers.length
+            ? ["real", ...servers]
+            : servers;
     }
 
     setInitialCoords(coords: [number, number]) {
@@ -1605,6 +1642,11 @@ export class ImageMap extends BaseMap {
 
     get scale() {
         return this.options.scale ?? 1;
+    }
+    protected get layerIds() {
+        return this.options.layers.map((image) =>
+            encodeURIComponent(decodeURIComponent(image))
+        );
     }
 
     setInitialCoords(coords: [number, number]) {

@@ -63,13 +63,22 @@ test("Escape stops drawing without a circle", async () => {
     assert.deepEqual(shownCircles(map), []);
 });
 
-test("after Escape only one circle is drawn", { todo: "BUG MB-47: every cancelled circle adds another one to the next" }, async () => {
+test("after Escape only one circle is drawn", async () => {
     const { vault, map, saved } = await openMap();
     await fire(map, "contextmenu", [40, 10], "Shift");
     vault.app.press("Escape");
     await settle();
     await drawCircle(map, [50, 10], [51, 10]);
     assert.equal((await saved()).length, 1);
+});
+
+test("a circle does not belong to the marker of a cancelled one", async () => {
+    const { vault, map, saved } = await openMap({ markers: [marker("a", [40, 10])] });
+    await fire(map.markers[0], "contextmenu", [40, 10], "Shift");
+    vault.app.press("Escape");
+    await settle();
+    await drawCircle(map, [50, 10], [51, 10]);
+    assert.deepEqual((await saved()).map((o) => [o.loc, o.marker]), [[[50, 10], null]]);
 });
 
 test("a circle drawn around a marker follows it, also after a restart", async () => {
@@ -98,9 +107,7 @@ test("radii in the note can have any unit of length", async () => {
     assert.deepEqual(map.overlays.map(({ data }) => data.color).sort(), ["#00FF00", "red", "red"]);
 });
 
-test("a circle without a unit is in meters, as the README says", {
-    todo: "BUG MB-27: a radius that is only a number is left out without a hint"
-}, async () => {
+test("a circle without a unit is in meters, as the README says", async () => {
     const { map } = await openMap({}, "overlay: [red, [1, 1], 500, Camp]");
     assert.deepEqual(radii(map), [500]);
 });
@@ -154,22 +161,41 @@ test("leaving the field of the radius unchanged keeps it", async () => {
     assert.equal(await radiusAfterDialog({ radius: 1500, unit: "m" }), 1500);
 });
 
-const RADIUS = "BUG MB-25: the field shows a rounded, scaled and translated number and reads it back as it is";
-test("leaving the field of the radius unchanged keeps it in German", { todo: RADIUS }, async () => {
+test("leaving the field of the radius unchanged keeps it in German", async () => {
     assert.equal(await radiusAfterDialog({ radius: 2.5 }, { lang: "de" }), 2.5);
 });
 
-test("leaving the field of the radius unchanged keeps a small circle", { todo: RADIUS }, async () => {
+test("leaving the field of the radius unchanged keeps a small circle", async () => {
     assert.equal(await radiusAfterDialog({ radius: 0.03 }), 0.03);
 });
 
-test("leaving the field of the radius unchanged keeps it on a map with a scale", { todo: RADIUS }, async () => {
+test("leaving the field of the radius unchanged keeps it on a map with a scale", async () => {
     const circleOnImage = { radius: 10, unit: "m", layer: IMAGE.layer };
     assert.equal(await radiusAfterDialog(circleOnImage, { lines: [...IMAGE.lines, "unit: m", "scale: 2"] }), 10);
 });
 
-test("a radius that is not a number is refused", { todo: "BUG MB-25: the check never applies" }, async () => {
+test("a radius that is not a number is refused", async () => {
     assert.equal(await radiusAfterDialog({ radius: 25 }, { enter: "wide" }), 25);
+});
+
+test("on a map with a scale the dialog and the text show the measured radius", async () => {
+    const saved = { overlays: [circle([50, 50], { radius: 10, unit: "m", layer: IMAGE.layer })] };
+    const { map } = await openMap(saved, ...IMAGE.lines, "unit: m", "scale: 2");
+    await fire(map.overlays[0], "click", [50, 50]);
+    assert.equal(popupText(map), "Forest (20 m)");
+    await edit(map.overlays[0], (dialog) => setting(dialog, "Overlay Radius")[0].enter("30"), [50, 50]);
+    assert.deepEqual(radii(map), [15]);
+});
+
+test("a circle of an image map has the same size after it was converted to the code block", async () => {
+    const saved = { overlays: [circle([50, 50], { radius: 10, unit: "km", layer: IMAGE.layer })] };
+    let { vault, page, map } = await openMap(saved, ...IMAGE.lines, "unit: km", "scale: 2");
+    await pick(map.overlays[0], "Convert to Code Block", [50, 50]);
+    await page.close();
+    assert.match(vault.read("Map.md"), /"20 km"/);
+    vault = await vault.restart();
+    ({ map } = await vault.open("Map.md"));
+    assert.deepEqual(radii(map), [10]);
 });
 
 // --- several circles at one place ---
@@ -199,7 +225,7 @@ for (const scale of [1, 2]) {
     });
 }
 
-test("a new color does not change the size of a circle on a map with a scale", { todo: RADIUS }, async () => {
+test("a new color does not change the size of a circle on a map with a scale", async () => {
     const saved = { overlays: [circle([50, 50], { radius: 10, unit: "m", layer: IMAGE.layer })] };
     const { map } = await openMap(saved, ...IMAGE.lines, "unit: m", "scale: 2");
     const before = radii(map);
@@ -209,16 +235,13 @@ test("a new color does not change the size of a circle on a map with a scale", {
     assert.deepEqual(radii(map), before);
 });
 
-test("a circle drawn on an image map without a unit has the size it was drawn with", {
-    todo: "BUG MB-15: it is taken as kilometers and becomes a thousand times too large"
-}, async () => {
+test("a circle drawn on an image map without a unit has the size it was drawn with", async () => {
     const { map } = await openMap({}, ...IMAGE.lines);
     await drawCircle(map, [50, 50], [60, 50]);
     assert.deepEqual(radii(map), [10]);
 });
 
-const NOT_SHOWN = { todo: "BUG MB-14: on image maps circles of the code block and of notes are in no layer" };
-test("a circle of the code block is shown on an image map", NOT_SHOWN, async () => {
+test("a circle of the code block is shown on an image map", async () => {
     const { map } = await openMap({}, ...IMAGE.lines, "unit: meters", "overlay: [red, [50, 50], 10 m, Camp]");
     assert.equal(map.overlays.length, 1);
     assert.equal(shownCircles(map).length, 1);

@@ -16,21 +16,20 @@ test("an empty block is a real map without anything", () => {
     assert.deepEqual(Object.values(rest).flat(), []);
 });
 
-const EVERY_LINE = { todo: "BUG MB-11: in several lines every value is read as YAML of its own, links become lists or an error" };
-for (const [name, first, second, severalLines] of [
+for (const [name, first, second] of [
     ["marker", "default, 51, 11, [[Inn|The inn]], Old town", "city, 52, 12"],
     ["commandMarker", "default, 51, 11, daily-notes", "default, 52, 12, graph"],
     ["markerFile", "[[Inn]]", "[[Port]]"],
     ["markerFolder", "Places", "Towns/North"],
-    ["linksTo", "[[Inn]]", "[[Port]]", EVERY_LINE],
-    ["linksFrom", "[[Inn]]", "[[Port]]", EVERY_LINE],
-    ["geojson", "[[a.json]]|Rivers|[[Rivers]]", "[[b.json]]", EVERY_LINE]
+    ["linksTo", "[[Inn]]", "[[Port]]"],
+    ["linksFrom", "[[Inn]]", "[[Port]]"],
+    ["geojson", "[[a.json]]|Rivers|[[Rivers]]", "[[b.json]]"]
 ]) {
     test(`\`${name}\` can be a single value or a list`, () => {
         assert.deepEqual(read("id: one", `${name}: ${first}`)[name], [first]);
         assert.deepEqual(read("id: one", `${name}:`, `  - ${first}`, `  - ${second}`)[name], [first, second]);
     });
-    test(`\`${name}\` can be written in several lines`, severalLines, () => {
+    test(`\`${name}\` can be written in several lines`, () => {
         assert.deepEqual(read("id: one", `${name}: ${first}`, `${name}: ${second}`)[name], [first, second]);
     });
 }
@@ -63,30 +62,36 @@ test("a height that cannot be read becomes 500px, with a hint", () => {
     assert.match(obsidian.notices.join(), /problem with the provided height/);
 });
 
-// --- known problems ---
+test("a line of the same name after a list is added to the list", () => {
+    const lines = ["marker:", "  - default, 51, 11", "  - city, 52, 12", "lat: 50", 'marker: "default,53,13,,Inn: closed"'];
+    const { marker, lat } = read(...lines);
+    assert.deepEqual([marker, lat], [["default, 51, 11", "city, 52, 12", "default,53,13,,Inn: closed"], 50]);
+});
 
-const PLAIN = { todo: "BUG MB-11: a block that is not YAML is cut at every colon, and all values stay text" };
+test("tags in several lines can have a `#`, with and without quotes", () => {
+    assert.deepEqual(read("markerTag: #city, #port", 'markerTag: "#harbour"').markerTag, [["#city", "#port"], ["#harbour"]]);
+});
+
 const TWO = ["marker: default, 51, 11", "marker: default, 52, 12"];
-test("two `marker:` lines do not change the other values", PLAIN, () => {
+test("two `marker:` lines do not change the other values", () => {
     const { noUI, bounds, lat } = read(...TWO, "noUI: false", "bounds: [[0, 0], [100, 200]]", "lat: 50.5");
     assert.deepEqual({ noUI, bounds, lat }, { noUI: false, bounds: [[0, 0], [100, 200]], lat: 50.5 });
 });
-test("two `marker:` lines do not cut off an address", PLAIN, () => {
+test("two `marker:` lines do not cut off an address", () => {
     const address = "https://tiles.example.test/{z}/{x}/{y}.png";
     assert.equal(read(...TWO, `tileServer: ${address}`).tileServer, address);
 });
-test("a circle next to two `marker:` lines is read", PLAIN, () => {
+test("a circle next to two `marker:` lines is read", () => {
     const { overlay } = read(...TWO, "overlay: [red, [51, 11], 5 km]");
     assert.match(JSON.stringify(overlay), /\["red",\[51,11\],"5 km"\]/);
 });
-test("the description of a marker can contain a colon", PLAIN, () => {
+test("the description of a marker can contain a colon", () => {
     assert.deepEqual(read("marker: default, 51, 11,, Inn: closed").marker, ["default, 51, 11,, Inn: closed"]);
 });
 
-const LINK = { todo: "BUG MB-39: links are put back into JSON text and as a replacement pattern" };
-test("a link can contain quotes", LINK, () => {
+test("a link can contain quotes", () => {
     assert.deepEqual(read('markerFile: [[Inn|The "Lion"]]').markerFile, ['[[Inn|The "Lion"]]']);
 });
-test("a link can contain dollar signs", LINK, () => {
+test("a link can contain dollar signs", () => {
     assert.deepEqual(read("markerFile: [[Inn|Cheap ($$)]]").markerFile, ["[[Inn|Cheap ($$)]]"]);
 });

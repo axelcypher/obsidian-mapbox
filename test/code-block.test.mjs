@@ -58,9 +58,7 @@ test("a converted command marker still runs its command", async () => {
     assert.deepEqual(vault.app.executed, [DAILY_NOTE.id]);
 });
 
-test("a converted command marker is still shown", {
-    todo: "BUG MB-12: the empty zoom limits are written as empty fields and read as 0"
-}, async () => {
+test("a converted command marker is still shown", async () => {
     assert.deepEqual(shownMarkers((await convertMarker({ link: DAILY_NOTE.id, command: true })).map), [[51, 11]]);
 });
 
@@ -125,9 +123,7 @@ test("several markers converted in a row are all in the note", async () => {
     assert.deepEqual(shownMarkers(await convertSeveral()), [[51, 11], [52, 12], [53, 13]]);
 });
 
-test("a circle converted together with two markers is still there", {
-    todo: "BUG MB-11: with two `marker:` lines everything else in the block is read as plain text"
-}, async () => {
+test("a circle converted together with two markers is still there", async () => {
     assert.equal(shownCircles(await convertSeveral([circle([50, 10])])).length, 1);
 });
 

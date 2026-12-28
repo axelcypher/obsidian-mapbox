@@ -257,12 +257,11 @@ test("Ctrl and click shows the length of a line", async () => {
     assert.match(await length("en"), /^333\.6 km$/);
 });
 
-const LENGTH = "BUG MB-26: the total is calculated from the displayed text";
-test("the length of a line is right in German", { todo: LENGTH }, async () => {
+test("the length of a line is right in German", async () => {
     assert.match(await length("de"), /^333[.,]6 km$/);
 });
 
-test("the length of a line is right with a `distanceMultiplier`", { todo: LENGTH }, async () => {
+test("the length of a line is right with a `distanceMultiplier`", async () => {
     assert.match(await length("en", "distanceMultiplier: 2"), /^(333\.6|667\.2|333\.6 \(667\.2\)) km$/);
 });
 
@@ -291,23 +290,20 @@ test("the drawings are exported as GeoJSON next to the note", async () => {
     ]);
 });
 
-test("other programs can read the export", {
-    todo: "BUG MB-31: a list of features is written, but GeoJSON has to be a single object"
-}, async () => {
+test("other programs can read the export", async () => {
     const d = await Drawing.on({ shapes: [shape("polyline", "red", [1, 2], [3, 4])] });
     await exportAs(d, "regions");
     assert.equal(JSON.parse(d.vault.read("Atlas/regions.json")).type, "FeatureCollection");
 });
 
-const OVERWRITES = "BUG MB-31: the export writes to any file name without a check";
-test("the export does not overwrite an existing file", { todo: OVERWRITES }, async () => {
+test("the export does not overwrite an existing file", async () => {
     const d = await Drawing.on({ shapes: [shape("polyline", "red", [1, 2], [3, 4])] });
     d.vault.app.vault.add("Atlas/regions.json", '{"mine": true}');
     await exportAs(d, "regions");
     assert.equal(d.vault.read("Atlas/regions.json"), '{"mine": true}');
 });
 
-test("the export writes no file without a name", { todo: OVERWRITES }, async () => {
+test("the export writes no file without a name", async () => {
     const d = await Drawing.on({ shapes: [shape("polyline", "red", [1, 2], [3, 4])] });
     await exportAs(d, null);
     assert.equal(d.vault.read("Atlas/undefined.json"), undefined);

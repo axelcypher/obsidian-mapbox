@@ -10,8 +10,9 @@ export abstract class Layer<T extends L.Layer> {
         if (!this.layer) {
             return this.map.mapLayers[0];
         }
+        const layer = this.map.findLayer(this.layer);
         return (
-            this.map.mapLayers?.find(({ id }) => id === this.layer) ??
+            this.map.mapLayers?.find(({ id }) => id === layer) ??
             this.map.mapLayers[0]
         );
     }
@@ -32,11 +33,12 @@ export abstract class Layer<T extends L.Layer> {
     }
 
     registerForShow(cb: (...args: any[]) => any) {
-        if (this.map.isLayerRendered(this.layer)) {
+        const own = this.layer && this.map.findLayer(this.layer);
+        if (this.map.isLayerRendered(own)) {
             cb();
         } else if (this.layer) {
             this.map.on(`layer-ready-for-features`, (layer) => {
-                if (this.layer === layer) {
+                if (own === layer) {
                     cb();
                 }
             });

@@ -17,6 +17,7 @@ import { parse as parseCSV } from "papaparse";
 import type {
     BlockParameters,
     LeafletMapOptions,
+    MapMarkerData,
     SavedMarkerProperties,
     SavedOverlayData
 } from "../../types";
@@ -34,6 +35,7 @@ import {
     OVERLAY_TAG_REGEX,
     DEFAULT_BLOCK_PARAMETERS,
     parseLink,
+    readZoom,
     getHeight,
     getHex,
     VIEW_TYPE,
@@ -70,6 +72,32 @@ type ImmutableOverlay = [
     desc: string,
     id: string
 ];
+
+/** The markers in `mapmarkers` of a note have an ID of their own, its circles belong to the one of `location`. */
+const mapmarkersId = (id: string) => `${id}-mapmarkers`;
+
+/** The places in a property: one or a list of them, as numbers or text. What is none has NaN in it. */
+function readLocations(location: unknown): [number, number][] {
+    const read = (value: unknown) =>
+        typeof value === "number"
+            ? value
+            : typeof value === "string" && value.trim()
+            ? Number(value.split("%").shift())
+            : NaN;
+    const list =
+        location instanceof Array && location[0] instanceof Array
+            ? location
+            : [location];
+    return list.map((place) => {
+        if (typeof place === "string") {
+            place = place.replace(/[\[\]]/g, "").split(",");
+            // it may have decimal commas, which cannot be told from the one between the numbers
+            if (place.length != 2) return [NaN, NaN];
+        }
+        if (!(place instanceof Array)) return [NaN, NaN];
+        return [read(place[0]), read(place[1])];
+    });
+}
 
 export class LeafletRenderer extends MarkdownRenderChild {
     watchers: WeakMap<TFile, Watcher> = new WeakMap();
@@ -273,7 +301,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
         } else {
             this.map = new ImageMap(this, this.options);
 
-            let additionalLayers = this.options.layers.length > 1;
             this.loader.on(
                 `${this.map.id}-layer-data-ready`,
                 (layer: ImageLayerData) => {
@@ -283,18 +310,11 @@ export class LeafletRenderer extends MarkdownRenderChild {
                     if (this.map instanceof ImageMap) {
                         this.map.registerLayerToBuild(layer);
                     }
-                    if (additionalLayers) {
-                        additionalLayers = false;
-                        this.loader.loadImage(
-                            this.map.id,
-                            this.options.layers.slice(1)
-                        );
-                    }
                 }
             );
 
             this.map.log(`Loading layer data for ${this.map.id}.`);
-            this.loader.loadImage(this.map.id, [this.options.layers[0]]);
+            this.loader.loadImage(this.map.id, this.options.layers);
         }
 
         this.map.on("removed", () => this.resize.disconnect());
@@ -316,7 +336,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
         /** Get initial coordinates and zoom level */
         this.map.log("Getting initiatial coordinates.");
-        const { coords, zoomDistance, file } = await this.getCoordinates(
+        const { coords, zoomDistance } = await this.getCoordinates(
             this.params.lat,
             this.params.long,
             this.params.coordinates,
@@ -324,24 +344,19 @@ export class LeafletRenderer extends MarkdownRenderChild {
             this.map
         );
 
-        /** Register File Watcher to Update Markers/Overlays */
-        if (file)
-            this.registerWatcher(
-                file,
-                new Map([["coordinates", "coordinates"]])
-            );
         let imageOverlayData;
         if (this.params.imageOverlay?.length) {
-            imageOverlayData = await Promise.all(
+            const images = await Promise.all(
                 this.params.imageOverlay.map(async ([img, ...bounds]) => {
-                    return {
-                        ...(await this.loader.loadImageAsync(this.map.id, [
-                            img
-                        ])),
-                        bounds
-                    };
+                    try {
+                        const image = await this.loader.loadImageAsync(img);
+                        return { ...image, bounds };
+                    } catch (e) {
+                        // the loader has shown a hint
+                    }
                 })
             );
+            imageOverlayData = images.filter((image) => image);
         }
 
         this.map.render({
@@ -583,7 +598,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 })
         );
         if (this.params.gpxFolder && this.params.gpxFolder.length) {
-            for (let path of this.params.gpxFolder) {
+            for (let path of [this.params.gpxFolder].flat()) {
                 let abstractFile =
                     this.plugin.app.vault.getAbstractFileByPath(path);
                 if (!abstractFile) continue;
@@ -612,16 +627,20 @@ export class LeafletRenderer extends MarkdownRenderChild {
                     this.sourcePath
                 );
                 if (file && file instanceof TFile) {
-                    let data: string;
-                    if (file.extension === "gz") {
-                        let dataBuffer = await this.plugin.app.vault.readBinary(
-                            file
-                        );
-                        data = ungzip(dataBuffer, { to: "string" });
-                    } else {
-                        data = await this.plugin.app.vault.read(file);
+                    try {
+                        let data: string;
+                        if (file.extension === "gz") {
+                            let dataBuffer =
+                                await this.plugin.app.vault.readBinary(file);
+                            data = ungzip(dataBuffer, { to: "string" });
+                        } else {
+                            data = await this.plugin.app.vault.read(file);
+                        }
+                        gpxData.push({ data, alias });
+                    } catch (e) {
+                        console.error(e);
+                        new Notice(t("The file %1 could not be read.", path));
                     }
-                    gpxData.push({ data, alias });
                 }
             }
         }
@@ -636,11 +655,15 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
         if (!mapData) return;
 
-        this.map.updateLockState(mapData.locked);
+        this.showSavedData(mapData);
+    }
+    showSavedData(mapData: MapMarkerData) {
+        this.map.updateLockState(!!this.params.lock || mapData.locked);
 
         this.map.addMarker(
             ...(mapData.markers?.map((m) => {
                 const layer =
+                    this.map.type == "image" &&
                     decodeURIComponent(m.layer) === m.layer
                         ? encodeURIComponent(m.layer)
                         : m.layer;
@@ -678,8 +701,14 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 `Found ${immutableMarkers.length} markers and ${immutableOverlays.length} overlays.`
             );
         }
+        this.showImmutableItems(immutableMarkers, immutableOverlays);
+    }
+    private showImmutableItems(
+        markers: ImmutableMarker[],
+        overlays: ImmutableOverlay[]
+    ) {
         /** Build arrays of markers and overlays to pass to map */
-        let markerArray: SavedMarkerProperties[] = immutableMarkers.map(
+        let markerArray: SavedMarkerProperties[] = markers.map(
             ([
                 type,
                 lat,
@@ -698,7 +727,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
                     percent: undefined,
                     link: link?.trim(),
                     id,
-                    layer,
+                    layer: layer || this.map.mapLayers[0]?.id,
                     mutable: false,
                     command,
                     description: desc,
@@ -710,34 +739,51 @@ export class LeafletRenderer extends MarkdownRenderChild {
             }
         );
 
-        let immutableOverlayArray: SavedOverlayData[] = [...immutableOverlays]
-            .filter((f) => f && f.length)
-            .map(([color, loc, length, desc, id = getId()]) => {
-                const match = `${length}`.match(OVERLAY_TAG_REGEX) ?? [];
-
-                if (!match || isNaN(Number(match[1]))) {
-                    throw new Error(
-                        t(
-                            "Could not parse overlay radius. Please make sure it is in the format `<length> <unit>`."
-                        )
-                    );
-                }
-                const [, radius, unit] = match ?? [];
-                return {
-                    radius: Number(radius),
-                    loc: loc,
-                    color: color,
-                    unit: unit && unit.length ? (unit as Length) : undefined,
-                    layer: this.params.layers[0],
-                    desc: desc,
-                    id: id,
-                    mutable: false
-                };
+        const immutableOverlayArray: SavedOverlayData[] = [];
+        for (const [color, loc, length, desc, id = getId()] of overlays) {
+            const [, radius, unit] =
+                `${length}`.trim().match(OVERLAY_TAG_REGEX) ?? [];
+            if (!radius || !this.isLength(unit || "m")) {
+                new Notice(
+                    t(
+                        "Could not parse overlay radius. Please make sure it is in the format `<length> <unit>`."
+                    ) + `\n\n${desc ?? length}`
+                );
+                continue;
+            }
+            if (!loc?.every((value) => isFinite(value))) {
+                new Notice(
+                    t("Could not parse location in %1", `${desc ?? length}`)
+                );
+                continue;
+            }
+            immutableOverlayArray.push({
+                radius: Number(radius),
+                loc,
+                color,
+                unit: unit ? (unit as Length) : undefined,
+                layer: this.map.mapLayers[0]?.id,
+                desc,
+                id,
+                mutable: false
             });
+        }
 
         this.map.addMarker(...markerArray);
 
         this.map.addOverlay(...immutableOverlayArray);
+    }
+    /** Whether circles with this unit can be drawn on the map. */
+    private isLength(unit: string) {
+        if (unit === this.map.unit && this.map.type == "image") return true;
+        try {
+            convert(1)
+                .from(unit as Length)
+                .to(this.map.type == "image" ? this.map.unit : "m");
+            return true;
+        } catch (e) {
+            return false;
+        }
     }
     get app() {
         return this.plugin.app;
@@ -766,26 +812,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 new Notice(t("Could not parse longitude"));
                 continue;
             }
-            let min, max;
-            if (
-                minZoom == null ||
-                minZoom.length == 0 ||
-                isNaN(Number(minZoom))
-            ) {
-                min = undefined;
-            } else {
-                min = Number(minZoom);
-            }
-            if (
-                maxZoom == null ||
-                maxZoom.length == 0 ||
-                isNaN(Number(maxZoom))
-            ) {
-                max = undefined;
-            } else {
-                max = Number(maxZoom);
-            }
-
             link = parseLink(link);
 
             if (
@@ -804,19 +830,20 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 false,
                 null,
                 description,
-                min,
-                max
+                readZoom(minZoom),
+                readZoom(maxZoom)
             ]);
         }
         for (let marker of this.params.commandMarker ?? []) {
-            /* type, lat, long, link, layer, */
+            /* type, lat, long, link, description, minZoom, maxZoom, layer */
             const { data } = parseCSV<string>(marker);
             if (!data.length) {
                 new Notice(t("No data for marker %1.", marker));
                 continue;
             }
 
-            let [type, lat, long, link, layer, minZoom, maxZoom] = data[0];
+            let [type, lat, long, link, description, minZoom, maxZoom, layer] =
+                data[0];
 
             if (!type || !type.length || type === "undefined") {
                 type = "default";
@@ -829,18 +856,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 new Notice("Could not parse longitude");
                 continue;
             }
-            let min, max;
-            if (isNaN(Number(minZoom))) {
-                min = undefined;
-            } else {
-                min = Number(minZoom);
-            }
-            if (isNaN(Number(maxZoom))) {
-                max = undefined;
-            } else {
-                max = Number(maxZoom);
-            }
-
             if (!link || !link.length || link === "undefined") {
                 link = undefined;
             } else if (/\[\[[\s\S]+\]\]/.test(link)) {
@@ -850,9 +865,9 @@ export class LeafletRenderer extends MarkdownRenderChild {
 
             //find command id
             const commands = this.app.commands.listCommands();
-            const { id } = commands.find(
-                ({ name: n, id }) => n == link || id == link
-            );
+            const id =
+                commands.find(({ name: n, id }) => n == link || id == link)
+                    ?.id ?? link;
 
             if (!layer || !layer.length || layer === "undefined") {
                 layer = undefined;
@@ -865,9 +880,9 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 layer,
                 true,
                 null,
-                null,
-                min,
-                max
+                description,
+                readZoom(minZoom),
+                readZoom(maxZoom)
             ]);
         }
         return markers;
@@ -887,9 +902,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 markerFile = [],
                 markerFolder = [],
                 linksTo = [],
-                linksFrom = [],
-                overlayTag,
-                overlayColor
+                linksFrom = []
             } = this.params;
 
             function collectFiles(
@@ -1069,219 +1082,21 @@ export class LeafletRenderer extends MarkdownRenderChild {
                         path,
                         this.sourcePath
                     );
-                    const linkText = this.app.metadataCache.fileToLinktext(
-                        file,
-                        this.sourcePath,
-                        true
-                    );
-
-                    const idMap = new Map<string, string>();
-                    if (
-                        !file ||
-                        !(file instanceof TFile) ||
-                        file.extension !== "md"
-                    )
+                    if (!file) {
+                        new Notice(t("The note %1 was not found.", path));
                         continue;
-                    const cache =
-                        this.app.metadataCache.getFileCache(file) ?? {};
-                    const { frontmatter } = cache;
-
-                    const tags: Set<string> =
-                        dvCache?.tags?.get(path) ?? new Set();
-
-                    if (
-                        !frontmatter ||
-                        (!frontmatter.location &&
-                            !frontmatter.mapoverlay &&
-                            !frontmatter.mapmarkers)
-                    )
+                    }
+                    if (!(file instanceof TFile) || file.extension !== "md")
                         continue;
 
                     const id = getId();
-
-                    if (frontmatter.location) {
-                        let locations = frontmatter.location;
-                        if (
-                            locations.length &&
-                            !(locations[0] instanceof Array)
-                        ) {
-                            locations = [locations];
-                        }
-                        for (const location of locations) {
-                            let err = false,
-                                [lat, long] = location;
-
-                            try {
-                                lat =
-                                    typeof lat === "number"
-                                        ? lat
-                                        : Number(lat?.split("%").shift());
-                                long =
-                                    typeof long === "number"
-                                        ? long
-                                        : Number(long?.split("%").shift());
-                            } catch (e) {
-                                err = true;
-                            }
-
-                            if (err || isNaN(lat) || isNaN(long)) {
-                                new Notice(
-                                    t(
-                                        "Could not parse location in %1",
-                                        file.basename
-                                    )
-                                );
-                                continue;
-                            }
-
-                            let min, max;
-                            if (frontmatter.mapzoom) {
-                                let [minZoom, maxZoom] = frontmatter.mapzoom;
-                                if (isNaN(Number(minZoom))) {
-                                    min = undefined;
-                                } else {
-                                    min = Number(minZoom);
-                                }
-                                if (isNaN(Number(maxZoom))) {
-                                    max = undefined;
-                                } else {
-                                    max = Number(maxZoom);
-                                }
-                            }
-
-                            markers.push([
-                                frontmatter.mapmarker ||
-                                    this.plugin.getIconForTag(tags) ||
-                                    "default",
-                                lat,
-                                long,
-                                linkText,
-                                undefined,
-                                false,
-                                id,
-                                null,
-                                min,
-                                max
-                            ]);
-                        }
-                        /* watchers.set(file, watchers.get(file).add(id)); */
-                        idMap.set("marker", id);
-                    }
-
-                    if (frontmatter.mapmarkers) {
-                        const id = getId();
-                        frontmatter.mapmarkers.forEach(
-                            ([type, location, description, minZoom, maxZoom]: [
-                                type: string,
-                                location: number[],
-                                description: string,
-                                minZoom: number,
-                                maxZoom: number
-                            ]) => {
-                                let min, max;
-                                if (isNaN(Number(minZoom))) {
-                                    min = undefined;
-                                } else {
-                                    min = Number(minZoom);
-                                }
-                                if (isNaN(Number(maxZoom))) {
-                                    max = undefined;
-                                } else {
-                                    max = Number(maxZoom);
-                                }
-                                markers.push([
-                                    type ||
-                                        this.plugin.getIconForTag(tags) ||
-                                        "default",
-                                    location[0],
-                                    location[1],
-                                    linkText,
-                                    undefined,
-                                    false,
-                                    id,
-                                    description,
-                                    min,
-                                    max
-                                ]);
-                            }
-                        );
-                        idMap.set("mapmarkers", id);
-                    }
-
-                    if (frontmatter.mapoverlay) {
-                        const arr =
-                            frontmatter.mapoverlay[0] instanceof Array
-                                ? frontmatter.mapoverlay
-                                : [frontmatter.mapoverlay];
-                        arr.forEach(
-                            ([
-                                color = overlayColor ?? "blue",
-                                loc = [0, 0],
-                                length = "1 m",
-                                desc
-                            ]: [
-                                color: string,
-                                loc: number[],
-                                length: string,
-                                desc: string
-                            ]) => {
-                                const match = length.match(OVERLAY_TAG_REGEX);
-                                if (!match) {
-                                    new Notice(
-                                        t(
-                                            `Could not parse map overlay length in %1. Please ensure it is in the format: <distance> <unit>`,
-                                            file.name
-                                        )
-                                    );
-                                    return;
-                                }
-                                overlaysToReturn.push([
-                                    color,
-                                    loc as [number, number],
-                                    length,
-                                    desc ?? t(`%1 overlay`, file.basename),
-                                    id
-                                ]);
-                            }
-                        );
-                        idMap.set("overlay", id);
-                    }
-
-                    if (overlayTag in frontmatter) {
-                        const match =
-                            frontmatter[overlayTag].match(OVERLAY_TAG_REGEX);
-                        if (!match) {
-                            new Notice(
-                                t(
-                                    `Could not parse %1 in %2. Please ensure it is in the format: <distance> <unit>`,
-                                    overlayTag,
-                                    file.name
-                                )
-                            );
-                            continue;
-                        }
-
-                        let location = frontmatter.location;
-                        if (!location) continue;
-                        if (
-                            location instanceof Array &&
-                            !(location[0] instanceof Array)
-                        ) {
-                            location = [location];
-                        }
-                        overlaysToReturn.push([
-                            overlayColor,
-                            location[0],
-                            frontmatter[overlayTag],
-                            `${file.basename}: ${overlayTag}`,
-                            id
-                        ]);
-
-                        idMap.set("overlayTag", id);
-                    }
+                    const items = this.readNote(file, id);
+                    if (!items) continue;
+                    markers.push(...items.markers);
+                    overlaysToReturn.push(...items.overlays);
 
                     /** Register File Watcher to Update Markers/Overlays */
-                    this.registerWatcher(file, idMap);
+                    this.registerWatcher(file, id);
                 }
             }
             if (this.params.overlay.length) {
@@ -1309,11 +1124,6 @@ export class LeafletRenderer extends MarkdownRenderChild {
                                       number
                                   ])
                                 : latlng;
-                        const match = length.match(OVERLAY_TAG_REGEX);
-                        if (!match) {
-                            continue;
-                        }
-
                         const loc = [Number(latlng[0]), Number(latlng[1])];
 
                         overlaysToReturn.push([
@@ -1323,7 +1133,14 @@ export class LeafletRenderer extends MarkdownRenderChild {
                             desc,
                             id
                         ]);
-                    } catch (e) {}
+                    } catch (e) {
+                        new Notice(
+                            t(
+                                "The overlay %1 could not be read.",
+                                JSON.stringify(overlay)
+                            )
+                        );
+                    }
                 }
             }
 
@@ -1332,6 +1149,131 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 overlays: overlaysToReturn
             });
         });
+    }
+
+    /**
+     * The markers and circles in the properties of a note, or null when it has none of these properties. What cannot be
+     * read is left out with a hint.
+     */
+    private readNote(
+        file: TFile,
+        id: string
+    ): { markers: ImmutableMarker[]; overlays: ImmutableOverlay[] } | null {
+        const { frontmatter } =
+            this.app.metadataCache.getFileCache(file) ?? {};
+        if (
+            !frontmatter?.location &&
+            !frontmatter?.mapoverlay &&
+            !frontmatter?.mapmarkers
+        )
+            return null;
+
+        const markers: ImmutableMarker[] = [];
+        const overlays: ImmutableOverlay[] = [];
+        const { overlayTag, overlayColor } = this.params;
+        const linkText = this.app.metadataCache.fileToLinktext(
+            file,
+            this.sourcePath,
+            true
+        );
+        //error is thrown here because plugins isn't exposed on Obsidian App
+        //@ts-expect-error
+        const dvCache = app.plugins.plugins.dataview?.index;
+        const tags: Set<string> = dvCache?.tags?.get(file.path) ?? new Set();
+        const defaultType = () => this.plugin.getIconForTag(tags) || "default";
+        const readable = ([lat, long]: [number, number]) => {
+            if (!isNaN(lat) && !isNaN(long)) return true;
+            new Notice(t("Could not parse location in %1", file.basename));
+            return false;
+        };
+
+        const locations = frontmatter.location
+            ? readLocations(frontmatter.location).filter(readable)
+            : [];
+        const [minZoom, maxZoom] = [frontmatter.mapzoom].flat();
+        for (const [lat, long] of locations) {
+            markers.push([
+                frontmatter.mapmarker || defaultType(),
+                lat,
+                long,
+                linkText,
+                undefined,
+                false,
+                id,
+                null,
+                readZoom(minZoom),
+                readZoom(maxZoom)
+            ]);
+        }
+
+        for (const marker of [frontmatter.mapmarkers ?? []].flat()) {
+            const [type, location, description, minZoom, maxZoom] =
+                marker instanceof Array ? marker : [];
+            const [place] = readLocations(location);
+            if (!readable(place)) continue;
+            markers.push([
+                type || defaultType(),
+                ...place,
+                linkText,
+                undefined,
+                false,
+                mapmarkersId(id),
+                description,
+                readZoom(minZoom),
+                readZoom(maxZoom)
+            ]);
+        }
+
+        if (frontmatter.mapoverlay) {
+            const arr =
+                frontmatter.mapoverlay[0] instanceof Array
+                    ? frontmatter.mapoverlay
+                    : [frontmatter.mapoverlay];
+            for (const overlay of arr) {
+                const [
+                    color = overlayColor ?? "blue",
+                    location = [0, 0],
+                    length = "1 m",
+                    desc
+                ] = overlay instanceof Array ? overlay : [null, null];
+                const [place] = readLocations(location);
+                if (!readable(place)) continue;
+                overlays.push([
+                    color,
+                    place,
+                    length,
+                    desc ?? t(`%1 overlay`, file.basename),
+                    id
+                ]);
+            }
+        }
+
+        if (overlayTag in frontmatter && locations.length) {
+            overlays.push([
+                overlayColor,
+                locations[0],
+                frontmatter[overlayTag],
+                `${file.basename}: ${overlayTag}`,
+                id
+            ]);
+        }
+        return { markers, overlays };
+    }
+    /** Shows a note as it is now, in place of what was read from it before. */
+    updateNote(file: TFile, id: string) {
+        this.map.removeImmutable(id, mapmarkersId(id));
+        const { markers = [], overlays = [] } = this.readNote(file, id) ?? {};
+        this.showImmutableItems(markers, overlays);
+    }
+    removeNote(id: string) {
+        this.map.removeImmutable(id, mapmarkersId(id));
+    }
+    /** All markers of a note open it, also when it has another name now. */
+    renameNote(file: TFile, id: string) {
+        const link = this.app.metadataCache.fileToLinktext(file, "", true);
+        [id, mapmarkersId(id)]
+            .flatMap((id) => this.map.getMarkersById(id))
+            .forEach((marker) => (marker.link = link));
     }
 
     private filePathAndDepth(path: string, sub: string) {
@@ -1347,9 +1289,8 @@ export class LeafletRenderer extends MarkdownRenderChild {
         return { abstractFile, depth, path };
     }
 
-    registerWatcher(file: TFile, fileIds: Map<string, string>) {
-        if (file == undefined) return;
-        const watcher = new Watcher(this, file, fileIds);
+    registerWatcher(file: TFile, id: string) {
+        const watcher = new Watcher(this, file, id);
         this.watchers.set(file, watcher);
         watcher.on("remove", () => this.watchers.delete(file));
     }
@@ -1364,10 +1305,9 @@ export class LeafletRenderer extends MarkdownRenderChild {
     ): Promise<{
         coords: [number, number];
         zoomDistance: number;
-        file: TFile;
     }> {
-        let latitude = lat;
-        let longitude = long;
+        let latitude: string | number = lat;
+        let longitude: string | number = long;
         const coords: [number, number] = [undefined, undefined];
         let zoomDistance, file;
         if (typeof coordinates == "string" && coordinates.length) {
@@ -1379,6 +1319,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 //internal, try to read note yaml for coords
                 ({ latitude, longitude, zoomDistance } =
                     this._getCoordsFromCache(
+                        file,
                         this.plugin.app.metadataCache.getFileCache(file),
                         zoomTag
                     ));
@@ -1428,50 +1369,47 @@ export class LeafletRenderer extends MarkdownRenderChild {
             coords[1] = 50;
         }
 
-        return { coords, zoomDistance, file };
+        return { coords, zoomDistance };
     }
 
     private _getCoordsFromCache(
+        file: TFile,
         cache: CachedMetadata,
         zoomTag: string
     ): {
-        latitude: string;
-        longitude: string;
+        latitude: string | number;
+        longitude: string | number;
         zoomDistance: number;
     } {
         /* const cache = await this.app.metadataCache.getFileCache(file); */
         let latitude, longitude, zoomDistance;
-        if (
-            cache &&
-            cache.frontmatter &&
-            cache.frontmatter.location &&
-            cache.frontmatter.location instanceof Array
-        ) {
-            let locations = cache.frontmatter.location;
-            if (
-                !(locations instanceof Array && locations[0] instanceof Array)
-            ) {
-                locations = [locations];
-            }
-            const location = locations[0];
-            latitude = location[0];
-            longitude = location[1];
+        if (cache?.frontmatter?.location) {
+            [[latitude, longitude]] = readLocations(cache.frontmatter.location);
         }
 
-        if (
-            zoomTag &&
-            Object.prototype.hasOwnProperty.call(cache.frontmatter, zoomTag)
-        ) {
-            const overlay = cache.frontmatter[zoomTag];
-            const [, distance, unit] = overlay?.match(OVERLAY_TAG_REGEX) ?? [];
-            if (!distance) return;
+        if (zoomTag && cache?.frontmatter && zoomTag in cache.frontmatter) {
+            const [, distance, unit] =
+                `${cache.frontmatter[zoomTag]}`.match(OVERLAY_TAG_REGEX) ?? [];
             //try to scale default zoom
-
-            zoomDistance = convert(distance)
-                .from((unit as Length) ?? "m")
-                .to(this.map.type == "image" ? this.map.unit : "m");
-            if (this.map.type == "image") {
-                zoomDistance = zoomDistance / this.map.scale;
+            try {
+                zoomDistance = convert(Number(distance))
+                    .from((unit || "m") as Length)
+                    .to(this.map.type == "image" ? this.map.unit : "m");
+                if (this.map.type == "image") {
+                    zoomDistance = zoomDistance / this.map.scale;
+                }
+            } catch (e) {
+                zoomDistance = NaN;
+            }
+            if (isNaN(zoomDistance)) {
+                zoomDistance = undefined;
+                new Notice(
+                    t(
+                        "Could not parse %1 in %2. Please ensure it is in the format: <distance> <unit>",
+                        zoomTag,
+                        file.name
+                    )
+                );
             }
         }
         return { latitude, longitude, zoomDistance };

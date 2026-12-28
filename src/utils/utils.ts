@@ -33,10 +33,10 @@ export async function copyToClipboard(loc: L.LatLng): Promise<void> {
     await new Promise<void>((resolve, reject) => {
         navigator.clipboard
             .writeText(
-                `${formatNumber(loc.lat, LAT_LONG_DECIMALS)}, ${formatNumber(
-                    loc.lng,
-                    LAT_LONG_DECIMALS
-                )}`
+                // to be used in notes, so without the commas of a language
+                [loc.lat, loc.lng]
+                    .map((value) => Number(value.toFixed(LAT_LONG_DECIMALS)))
+                    .join(", ")
             )
             .then(() => {
                 new Notice(t("Coordinates copied to clipboard."));
@@ -218,6 +218,47 @@ export function parseLink(link: string) {
     return link?.replace(/(\[|\])/g, "");
 }
 
+/** What the ID of a layer stands for: the address, or the image without its name in the list of layers. */
+export function layerTarget(id: string) {
+    try {
+        id = decodeURIComponent(id);
+    } catch (e) {}
+    return parseLink(id)?.split("|")[0];
+}
+
+/** The entries of a block, each read on its own: YAML allows no name twice and no colon in a text without quotes. */
+function getEntries(source: string) {
+    return source
+        .split(/\r?\n(?=\w+[ \t]*:(?:\s|$))/)
+        .map((entry) => {
+            const [, name, rest] =
+                entry.match(/^\s*(\w+)[ \t]*:([\s\S]*)$/) ?? [];
+            const text = rest?.split("\n")[0].trim();
+            let value: unknown = text;
+            try {
+                // `#tag` without quotes is a comment, but it is meant
+                value = parseYaml(entry)[name] ?? (text || null);
+            } catch (e) {}
+            return {
+                name,
+                /** What is in the line of the name, as it is there. */
+                text,
+                value,
+                /** What is in the lines below it. */
+                list: !text && value instanceof Array ? value : undefined
+            };
+        })
+        .filter(({ name }) => name);
+}
+
+const readTags = (text: string) => text.split(/,\s*/).filter((tag) => tag);
+
+/** An empty field is no limit. */
+export function readZoom(value: string | number): number {
+    if (value == null || !`${value}`.trim() || isNaN(Number(value))) return null;
+    return Number(value);
+}
+
 type MarkerType =
     | "marker"
     | "markerFile"
@@ -275,34 +316,27 @@ export function getParamsFromSource(source: string): BlockParameters {
             `LEAFLET_INTERNAL_LINK_${links.indexOf(link)}`
         );
     }
+    const putLinksBack = (text: string, write = (link: string) => link) =>
+        text.replace(/LEAFLET_INTERNAL_LINK_(\d+)/g, (_, index) =>
+            write(links[index])
+        );
+    const withLinks = <T>(value: T): T =>
+        JSON.parse(
+            putLinksBack(JSON.stringify(value), (link) =>
+                JSON.stringify(link).slice(1, -1)
+            )
+        );
+    const entries = withLinks(getEntries(source));
 
-    /** Pull out tags */
     try {
-        params = parseYaml(source);
+        params = withLinks(parseYaml(source) ?? {});
     } catch (e) {
-        console.error(`Obsidian Leaflet: YAML Parsing failed\n${e}`)
         params = Object.fromEntries(
-            source.split("\n").map((l) => l.split(/:\s?/))
+            entries.map(({ name, value }) => [name, value])
         );
     } finally {
-        if (!params) params = {};
+        source = putLinksBack(source);
         let image: string[], layers: string[];
-
-        if (links.length) {
-            let stringified = JSON.stringify(params);
-
-            for (let link of links) {
-                stringified = stringified.replace(
-                    `LEAFLET_INTERNAL_LINK_${links.indexOf(link)}`,
-                    link
-                );
-                source = source.replace(
-                    `LEAFLET_INTERNAL_LINK_${links.indexOf(link)}`,
-                    link
-                );
-            }
-            params = JSON.parse(stringified);
-        }
 
         /** Get Images from Parameters */
         if ((source.match(/^\bimage\b:[\s\S]*?$/gm) ?? []).length > 1) {
@@ -357,37 +391,34 @@ export function getParamsFromSource(source: string): BlockParameters {
             //Pull Markers
 
             Object.keys(obj).forEach((type: MarkerType) => {
-                let r = new RegExp(`^\\b${type}\\b:\\s?([\\s\\S]*?)$`, "gm");
+                const lines = entries.filter(({ name }) => name === type);
 
                 switch (type) {
                     case "filterTag":
                     case "markerTag": {
-                        if ((source.match(r) || []).length > 1) {
+                        if (lines.length > 1) {
                             //defined separately
-                            obj[type] = (source.match(r) || []).map((p) =>
-                                p
-                                    .split(new RegExp(`(?:${type}):\\s?`))[1]
-                                    ?.trim()
-                                    .split(/,\s?/)
-                            );
+                            obj[type] = lines.flatMap(({ value }) =>
+                                value instanceof Array
+                                    ? value.map((tags) => [tags].flat())
+                                    : [readTags(`${value ?? ""}`)]
+                            ) as string[][];
                         } else if (params[type] instanceof Array) {
                             obj[type] = params[type].map((param) => {
                                 if (param instanceof Array) return param;
                                 return [param];
                             });
                         } else if (params[type] !== undefined && params) {
-                            obj[type] = [[params[type] as unknown as string]];
+                            obj[type] = [readTags(`${params[type] ?? ""}`)];
                         }
                         break;
                     }
                     case "markerFile": {
-                        if ((source.match(r) || []).length > 1) {
+                        if (lines.length > 1) {
                             //defined separately
-                            obj[type] = (source.match(r) || []).map((p) =>
-                                p
-                                    .split(new RegExp(`(?:${type}):\\s?`))[1]
-                                    ?.trim()
-                            );
+                            obj[type] = lines.flatMap(({ text, list }) =>
+                                list ? list.flat() : text
+                            ) as string[];
                         } else if (params[type] instanceof Array) {
                             obj[type] = params[type].flat(2) as string[];
                         } else if (params[type] !== undefined) {
@@ -396,17 +427,11 @@ export function getParamsFromSource(source: string): BlockParameters {
                         break;
                     }
                     default: {
-                        if ((source.match(r) || []).length > 1) {
+                        if (lines.length > 1) {
                             //defined separately
-                            obj[type] = (source.match(r) || []).map((p) =>
-                                parseYaml(
-                                    p
-                                        .split(
-                                            new RegExp(`(?:${type}):\\s?`)
-                                        )[1]
-                                        ?.trim()
-                                )
-                            );
+                            obj[type] = lines
+                                .flatMap(({ value, list }) => list ?? [value])
+                                .filter((value) => value != null) as string[];
                         } else if (params[type] instanceof Array) {
                             obj[type] = params[type];
                         } else if (params[type] !== undefined) {

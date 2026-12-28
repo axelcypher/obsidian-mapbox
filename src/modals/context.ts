@@ -10,8 +10,7 @@ import type {
 import { PathSuggestionModal } from "./path";
 import { CommandSuggestionModal } from "./command";
 import {
-    DISTANCE_DECIMALS,
-    getGroupSeparator,
+    readZoom,
     removeValidationError,
     setValidationError
 } from "src/utils";
@@ -20,10 +19,7 @@ import { UNIT_NAME_ALIASES } from "src/utils";
 
 import { Overlay } from "src/layer";
 
-import { formatNumber } from "src/utils";
 import t from "src/l10n/locale";
-
-const locale = window.moment.locale;
 
 export class MarkerContextModal extends Modal {
     deleted: boolean = false;
@@ -185,7 +181,7 @@ export class MarkerContextModal extends Modal {
                     if (this.tempMarker.minZoom != null)
                         text.setValue(`${this.tempMarker.minZoom}`);
                     text.onChange((v) => {
-                        this.tempMarker.minZoom = Number(v);
+                        this.tempMarker.minZoom = readZoom(v);
                     });
                 });
             new Setting(this.contentEl)
@@ -214,7 +210,7 @@ export class MarkerContextModal extends Modal {
                         }
                     };
                     text.onChange((v) => {
-                        this.tempMarker.maxZoom = Number(v);
+                        this.tempMarker.maxZoom = readZoom(v);
                     });
                     if (this.tempMarker.maxZoom != null)
                         text.setValue(`${this.tempMarker.maxZoom}`);
@@ -253,43 +249,39 @@ export class OverlayContextModal extends Modal {
         this.contentEl.empty();
 
         let radiusInput: TextComponent;
-        let radius = this.tempOverlay.radius;
-        if (this.map.type == "image") {
-            radius = radius * this.map.scale;
-        }
+        /** Circles on an image map are saved without its scale. */
+        const [scale, unit] =
+            this.map.type == "image"
+                ? [this.map.scale, this.map.unit]
+                : [1, this.tempOverlay.unit];
+        const radius = `${Number(
+            (this.tempOverlay.radius * scale).toPrecision(6)
+        )}`;
         new Setting(this.contentEl)
             .setName(t("Overlay Radius"))
             .setDesc(
                 `${t("Circle radius in")} ${
-                    UNIT_NAME_ALIASES[this.tempOverlay.unit] ?? t("meters")
+                    UNIT_NAME_ALIASES[unit] ?? t("meters")
                 }.`
             )
             .addText((text) => {
                 radiusInput = text;
-                const regex = new RegExp(
-                    `\\${getGroupSeparator(locale()) ?? ","}`,
-                    "g"
-                );
-                text.setValue(
-                    `${formatNumber(radius, DISTANCE_DECIMALS)
-                        .toString()
-                        .replace(regex, "")}`
-                );
+                let shown = radius;
+                text.setValue(shown);
                 text.inputEl.onblur = () => {
-                    if (
-                        isNaN(Number(text.inputEl.value)) &&
-                        Number(text.inputEl.value) > 0
-                    ) {
+                    const { value } = text.inputEl;
+                    if (value === shown) return;
+                    if (!(Number(value) > 0)) {
                         setValidationError(
                             radiusInput,
                             t("Radius must be greater than 0.")
                         );
-                        text.inputEl.value = `${radius}`;
+                        text.inputEl.value = shown;
                         return;
                     }
                     removeValidationError(radiusInput);
-
-                    this.tempOverlay.radius = Number(text.inputEl.value);
+                    shown = value;
+                    this.tempOverlay.radius = Number(value) / scale;
                 };
             });
 
