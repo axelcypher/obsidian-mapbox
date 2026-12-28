@@ -486,9 +486,10 @@ export default class ObsidianLeaflet extends Plugin {
             });
         });
 
-        /** Only need to save maps with defined marker data; entries of old versions lack some of the lists */
+        /** Only need to save maps with defined marker data and locked ones; entries of old versions lack some of the lists */
         this.data.mapMarkers = this.data.mapMarkers.filter(
-            ({ markers, overlays, shapes }) =>
+            ({ markers, overlays, shapes, locked }) =>
+                locked ||
                 markers?.length > 0 ||
                 overlays?.length > 0 ||
                 shapes?.length > 0

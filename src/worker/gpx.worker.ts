@@ -267,9 +267,9 @@ class GPXParser {
         this.info.atemp.avg = Math.round(
             this.info.atemp.total / this.info.atemp.points.length
         );
-        this.info.speed.avg = Math.round(
-            this.info.speed.total / this.info.speed.points.length
-        );
+        // in meters per second, too large a unit to round it
+        this.info.speed.avg =
+            this.info.speed.total / this.info.speed.points.length;
         this.info.elevation.avg = Math.round(
             this.info.elevation.total / this.info.elevation.points.length
         );
@@ -343,11 +343,10 @@ class GPXParser {
                 ll.meta.time = new Date(Date.parse(timeEl[0].textContent));
             }
             const time_diff =
-                last != null
+                ll.meta.time && last?.meta.time
                     ? Math.abs(
-                          ll.meta.time?.valueOf() ??
-                              0 - last.meta.time?.valueOf()
-                      ) ?? null
+                          ll.meta.time.valueOf() - last.meta.time.valueOf()
+                      )
                     : null;
 
             const eleEl = el[i].getElementsByTagName("ele");
@@ -383,6 +382,12 @@ class GPXParser {
                 ll.meta.hr = parseInt(hrEl[0].textContent);
                 this.info.hr.points.push([ll.lat, ll.lng, ll.meta.hr]);
                 this.info.hr.total += ll.meta.hr;
+                if (ll.meta.hr > this.info.hr.max) {
+                    this.info.hr.max = ll.meta.hr;
+                }
+                if (ll.meta.hr < this.info.hr.min) {
+                    this.info.hr.min = ll.meta.hr;
+                }
             }
 
             const cadEl = el[i].getElementsByTagNameNS("*", "cad");

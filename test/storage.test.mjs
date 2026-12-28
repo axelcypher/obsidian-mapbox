@@ -438,24 +438,31 @@ test("a map view that was closed or got other parameters no longer counts as ope
 
 // --- locking ---
 
-const LOCK = "BUG MB-32: only the saved state of the lock counts, and it is only saved together with objects";
 test("`lock: true` locks a map without saved objects", async () => {
     const vault = await start({ notes: { "Map.md": mapNote("id: one", "lock: true") } });
     assert.equal((await vault.open("Map.md")).map.options.lock, true);
 });
 
-test("`lock: true` locks a map that was never locked by hand", { todo: LOCK }, async () => {
+test("`lock: true` locks a map that was never locked by hand", async () => {
     const vault = await withMap({ markers: [marker("a", [51, 11])] }, "lock: true");
     assert.equal((await vault.open("Map.md")).map.options.lock, true);
 });
 
-test("the lock of a map without objects is remembered", { todo: LOCK }, async () => {
+test("the lock of a map without objects is remembered", async () => {
     let vault = await start({ notes: { "Map.md": mapNote("id: one") } });
     const page = await vault.open("Map.md");
     await press(page.map, "leaflet-control-lock");
     await page.close();
     vault = await vault.restart();
     assert.equal((await vault.open("Map.md")).map.options.lock, true);
+});
+
+test("without `lock: true` in the block the map is open again", async () => {
+    const vault = await withMap({ markers: [marker("a", [51, 11])] }, "lock: true");
+    const page = await vault.open("Map.md");
+    await wait(200);
+    await page.close();
+    assert.equal((await vault.savedMap("one")).locked, false);
 });
 
 // --- data of older versions ---

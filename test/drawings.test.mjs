@@ -257,12 +257,11 @@ test("Ctrl and click shows the length of a line", async () => {
     assert.match(await length("en"), /^333\.6 km$/);
 });
 
-const LENGTH = "BUG MB-26: the total is calculated from the displayed text";
-test("the length of a line is right in German", { todo: LENGTH }, async () => {
+test("the length of a line is right in German", async () => {
     assert.match(await length("de"), /^333[.,]6 km$/);
 });
 
-test("the length of a line is right with a `distanceMultiplier`", { todo: LENGTH }, async () => {
+test("the length of a line is right with a `distanceMultiplier`", async () => {
     assert.match(await length("en", "distanceMultiplier: 2"), /^(333\.6|667\.2|333\.6 \(667\.2\)) km$/);
 });
 

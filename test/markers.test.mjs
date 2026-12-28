@@ -140,9 +140,7 @@ test("Shift and click copies the coordinates of the map when this is switched on
     assert.equal(clipboard.text, "51.1235, -11.9876");
 });
 
-test("copied coordinates can be used in a note, whatever the language", {
-    todo: "BUG MB-26: coordinates are copied with a decimal comma"
-}, async () => {
+test("copied coordinates can be used in a note, whatever the language", async () => {
     const { map } = await openMap([], { data: { copyOnClick: true } });
     language.value = "de";
     await fire(map, "click", [51.12346, -11.98764], "Shift");

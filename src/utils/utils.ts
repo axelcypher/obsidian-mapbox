@@ -33,10 +33,10 @@ export async function copyToClipboard(loc: L.LatLng): Promise<void> {
     await new Promise<void>((resolve, reject) => {
         navigator.clipboard
             .writeText(
-                `${formatNumber(loc.lat, LAT_LONG_DECIMALS)}, ${formatNumber(
-                    loc.lng,
-                    LAT_LONG_DECIMALS
-                )}`
+                // to be used in notes, so without the commas of a language
+                [loc.lat, loc.lng]
+                    .map((value) => Number(value.toFixed(LAT_LONG_DECIMALS)))
+                    .join(", ")
             )
             .then(() => {
                 new Notice(t("Coordinates copied to clipboard."));
@@ -216,6 +216,14 @@ export function parseLink(link: string) {
         return path;
     }
     return link?.replace(/(\[|\])/g, "");
+}
+
+/** What the ID of a layer stands for: the address, or the image without its name in the list of layers. */
+export function layerTarget(id: string) {
+    try {
+        id = decodeURIComponent(id);
+    } catch (e) {}
+    return parseLink(id)?.split("|")[0];
 }
 
 /** The entries of a block, each read on its own: YAML allows no name twice and no colon in a text without quotes. */

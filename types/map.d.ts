@@ -262,12 +262,13 @@ declare abstract class BaseMap /* <
     /** Other Methods */
     addShapes(...shapes: ShapeProperties[]): void;
     closePopup(popup: L.Popup): void;
-    distance(latlng1: L.LatLng, latlng2: L.LatLng): string;
+    distance(...lines: L.LatLng[][]): string;
     getMarkersById(id: string): Marker[];
     getOverlaysUnderClick(evt: L.LeafletMouseEvent): Overlay[];
     getZoom(): number;
     handleMapContext(evt: L.LeafletMouseEvent, overlay?: Overlay): void;
     isLayerRendered(layer: string): boolean;
+    findLayer(layer: string): string;
 
     loadFeatureData(data: {
         geojsonData: { data: geojson.GeoJsonObject; alias?: string }[];

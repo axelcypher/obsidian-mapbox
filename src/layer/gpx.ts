@@ -131,7 +131,7 @@ export class GPX extends Layer<L.GeoJSON> {
 
             return feature;
         });
-        if (this.icons.start) {
+        if (this.icons.start && coords.length) {
             this.gpx.features.push({
                 type: "Feature",
                 geometry: {
@@ -143,7 +143,7 @@ export class GPX extends Layer<L.GeoJSON> {
                 }
             });
         }
-        if (this.icons.end) {
+        if (this.icons.end && coords.length) {
             this.gpx.features.push({
                 type: "Feature",
                 geometry: {
@@ -353,14 +353,13 @@ export class GPX extends Layer<L.GeoJSON> {
 
             let iconEl: Element;
             let cls: string;
-            const converted = formatNumber(
-                convert(delta).from("m").to(unit),
-                1
+            const converted = Number(
+                convert(delta).from("m").to(unit).toFixed(1)
             );
-            if (Number(converted) > 0) {
+            if (converted > 0) {
                 iconEl = icon(getIcon("angle-up")).node[0];
                 cls = "elevation-gain";
-            } else if (Number(converted) < 0) {
+            } else if (converted < 0) {
                 iconEl = icon(getIcon("angle-down")).node[0];
                 cls = "elevation-loss";
             } else {
@@ -370,7 +369,7 @@ export class GPX extends Layer<L.GeoJSON> {
             const gainLoss = elevationEl.createSpan(cls);
             gainLoss.appendChild(iconEl);
             gainLoss.createSpan({
-                text: `${Math.abs(Number(converted))}${unit}`
+                text: `${formatNumber(Math.abs(converted), 1)}${unit}`
             });
             elevationEl.createSpan({ text: ")" });
         }

@@ -585,7 +585,7 @@ export class LeafletRenderer extends MarkdownRenderChild {
                 })
         );
         if (this.params.gpxFolder && this.params.gpxFolder.length) {
-            for (let path of this.params.gpxFolder) {
+            for (let path of [this.params.gpxFolder].flat()) {
                 let abstractFile =
                     this.plugin.app.vault.getAbstractFileByPath(path);
                 if (!abstractFile) continue;
@@ -641,11 +641,12 @@ export class LeafletRenderer extends MarkdownRenderChild {
         this.showSavedData(mapData);
     }
     showSavedData(mapData: MapMarkerData) {
-        this.map.updateLockState(mapData.locked);
+        this.map.updateLockState(!!this.params.lock || mapData.locked);
 
         this.map.addMarker(
             ...(mapData.markers?.map((m) => {
                 const layer =
+                    this.map.type == "image" &&
                     decodeURIComponent(m.layer) === m.layer
                         ? encodeURIComponent(m.layer)
                         : m.layer;

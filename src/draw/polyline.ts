@@ -51,26 +51,16 @@ export class Polyline extends Shape<L.Polyline> {
                 evt.originalEvent.getModifierState(MODIFIER_KEY) &&
                 this.vertices.length > 1
             ) {
-                const notice = [];
-                let total = 0;
-                for (let i = 1; i < this.vertices.length; i++) {
-                    let dist = this.map.distance(
-                        this.vertices[i - 1].latlng,
-                        this.vertices[i].latlng
+                const parts = this.latlngs
+                    .slice(1)
+                    .map((latlng, i) =>
+                        this.map.distance([this.latlngs[i], latlng])
                     );
-                    notice.push(dist);
-                    total += Number(dist.replace(/[^\d\.]/g, ""));
-                }
-                if (notice.length) {
-                    new Notice(
-                        `${notice.join("\n")}\n\nTotal: ${total} ${
-                            this.map.unit
-                        }`
-                    );
-                }
+                const total = this.map.distance(this.latlngs);
+                new Notice(`${parts.join("\n")}\n\nTotal: ${total}`);
                 //wtf??
                 //@ts-ignore
-                this.map.distanceDisplay.setText(`${total} ${this.map.unit}`);
+                this.map.distanceDisplay.setText(total);
             }
         });
     }

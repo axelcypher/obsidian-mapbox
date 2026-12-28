@@ -167,9 +167,7 @@ test("a file with places and without a track is shown next to the others", async
     assert.deepEqual([shownMarkers(map), lines(map)], [[[51, 11]], [3]]);
 });
 
-test("a file that cannot be shown does not keep the others and further layers away", {
-    todo: "BUG MB-49: the first error ends the loading, here a start marker for a file without a track"
-}, async () => {
+test("a file that cannot be shown does not keep the others and further layers away", async () => {
     const files = { "huts.gpx": ONLY_PLACES, "ride.gpx": track() };
     const block = ["gpx:", "  - [[huts.gpx]]", "  - [[ride.gpx]]", "gpxMarkers:", "  start: default"];
     const map = await openMap(files, ...block, "tileOverlay: https://tiles.example.test/{z}/{x}/{y}.png|Paths");
@@ -184,16 +182,14 @@ test("a damaged packed file does not keep the map away", {
     assert.deepEqual(lines(await openMap(files, "gpx:", "  - [[a.gpx.gz]]", "  - [[ride.gpx]]")), [3]);
 });
 
-for (const [folder, options] of [["[Tracks]"], ["Tracks", { todo: "BUG MB-37: a single folder is read letter by letter, nothing is found" }]]) {
-    test(`\`gpxFolder: ${folder}\` shows the tracks in it`, options, async () => {
+for (const folder of ["[Tracks]", "Tracks"]) {
+    test(`\`gpxFolder: ${folder}\` shows the tracks in it`, async () => {
         const files = { "Tracks/a.gpx": track(), "Tracks/Old/b.gpx.gz": gzipSync(track()), "Tracks/note.md": "", "c.gpx": track() };
         assert.deepEqual(lines(await openMap(files, `gpxFolder: ${folder}`)), [3, 3]);
     });
 }
 
-test("the speed is worked out from place and time", {
-    todo: "BUG MB-34: the time since 1970 is taken for the time between two points"
-}, async () => {
+test("the speed is worked out from place and time", async () => {
     const map = await openMap({ "ride.gpx": track() }, "gpx: [[ride.gpx]]");
     await select(map);
     assert.match(await pointAt(map, [50.001, 10]), /Speed: 40\.\d+ km\/h/);
@@ -207,9 +203,7 @@ for (const [unit, expected] of [["km", "Speed: 5.4 km/h"], ["mi", "Speed: 3.36 m
     });
 }
 
-test("the average speed is right", {
-    todo: "BUG MB-34: it is rounded to whole meters per second, 5.4 km/h become 7"
-}, async () => {
+test("the average speed is right", async () => {
     const map = await openMap({ "walk.gpx": track({ more: () => "<speed>1.5</speed>" }) }, "gpx: [[walk.gpx]]");
     assert.equal((await select(map)).find((text) => text.startsWith("Speed")), "Speed: 5 km/h");
 });
@@ -228,17 +222,13 @@ test("heart rate and cadence are shown with their average", async () => {
     assert.deepEqual(await colourBy(map, "cad"), [80, 82]);
 });
 
-test("the colours of the track follow the heart rate", {
-    todo: "BUG MB-38: lowest and highest heart rate are never worked out, there is no colour for any value"
-}, async () => {
+test("the colours of the track follow the heart rate", async () => {
     const map = await openMap({ "ride.gpx": withPulse }, "gpx: [[ride.gpx]]");
     await select(map);
     assert.deepEqual(await colourBy(map, "hr"), [120, 140]);
 });
 
-test("differences in height are shown in a German Obsidian", {
-    todo: "BUG MB-26: a number written with a comma is read again, `NaNm` appears"
-}, async () => {
+test("differences in height are shown in a German Obsidian", async () => {
     const opening = openMap({ "ride.gpx": track({ heights: [1500, 1510.5, 1505] }) }, "gpx: [[ride.gpx]]");
     language.value = "de";
     const map = await opening;
