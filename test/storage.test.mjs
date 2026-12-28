@@ -14,6 +14,7 @@ import {
     markerType,
     obsidian,
     pick,
+    popupText,
     press,
     savedMap,
     setting,
@@ -265,6 +266,22 @@ test("a marker edited in one view is edited in the other one", async () => {
     }
 });
 
+test("the tooltip of a marker edited in one view changes in the other one", async () => {
+    const { vault, first, second } = await twoViews({ markers: [marker("a", [51, 11], { description: "Old", tooltip: "hover" })] });
+    const change = (tooltip, text) =>
+        edit(first.map.markers[0], async (dialog) => {
+            await setting(dialog, "Description")[0].enter(text);
+            await setting(dialog, "Show Advanced Options")[0].enter(true);
+            await setting(dialog, "Display Tooltip")[0].enter(tooltip);
+        });
+    await change("always", "New");
+    assert.deepEqual([first, second].map(({ map }) => popupText(map)), ["New", "New"]);
+    assert.equal((await vault.savedMap("one")).markers[0].tooltip, "always");
+    await change("never", "New");
+    assert.deepEqual([first, second].map(({ map }) => popupText(map)), ["", ""]);
+    assert.equal(second.map.markers[0].tooltip, "never");
+});
+
 test("a marker deleted in the dialog of one view disappears in the other one", async () => {
     const { vault, first, second } = await twoViews({ markers: [marker("a", [51, 11]), marker("b", [52, 12])] });
     await edit(first.map.markers[0], (dialog) => setting(dialog)[0].click());
@@ -490,7 +507,7 @@ test("an empty entry of an older version does not keep everything else from bein
     assert.deepEqual({ lat, previousVersion }, { lat: 48, previousVersion: vault.plugin.manifest.version });
 });
 
-test("a saved circle without `mutable` is not dropped", { todo: "BUG MB-44: saved circles without `mutable` are lost" }, async () => {
+test("a saved circle without `mutable` is not dropped", async () => {
     const { mutable, ...old } = circle([51, 11]);
     const vault = await withMap({ overlays: [old], markers: [marker("a", [50, 10])] });
     const page = await vault.open("Map.md");

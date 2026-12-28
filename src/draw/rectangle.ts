@@ -24,6 +24,8 @@ export class Rectangle extends Shape<L.Rectangle> {
         return this.vertices.length == 4;
     }
     ghost: L.Rectangle;
+    /** The one drawn before this one with the same tool. */
+    previous: Rectangle;
 
     _onClick(
         evt: L.LeafletMouseEvent,
@@ -188,13 +190,21 @@ export class Rectangle extends Shape<L.Rectangle> {
     }
 
     undo() {
-        if (this.controller.shapes.length)
-            this.controller.shapes.rectangle.pop().remove();
+        if (this.vertices.length) {
+            // only the first corner is set
+            this.controller.newShape();
+            return;
+        }
+        if (this.controller.shapes.rectangle.includes(this.previous))
+            this.controller.removeShape(this.previous);
+        this.previous = this.previous?.previous;
     }
 
     newInstance() {
         this.stopDrawing();
-        return new Rectangle(this.controller);
+        const next = new Rectangle(this.controller);
+        next.previous = this.canSave ? this : this.previous;
+        return next;
     }
 
     initialize() {

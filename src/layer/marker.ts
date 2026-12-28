@@ -428,7 +428,6 @@ export class Marker extends Layer<DivIconMarker> {
                 this.map.removeMarker(this);
                 this.map.trigger("marker-deleted", this);
             } else {
-                this.map.displaying.delete(this.type);
                 this.map.displaying.set(
                     markerSettingsModal.tempMarker.type,
                     true
@@ -455,20 +454,25 @@ export class Marker extends Layer<DivIconMarker> {
                     this.hide();
                 }
 
-                if (this.tooltip === "always" && this.target) {
-                    this.popup.open(this.target.display);
-                } else if (this.tooltip === "always") {
-                    // there is no text any more, and `close` leaves these open
-                    this.popup.leafletInstance?.remove();
-                } else {
-                    this.popup.close();
-                }
+                this.updatePopup();
 
                 this.map.trigger("marker-updated", this);
                 this.map.trigger("should-save");
             }
         };
         markerSettingsModal.open();
+    }
+    updatePopup() {
+        if (this.tooltip === "always" && this.target) {
+            // it may be hidden in this view, for example by its zoom
+            if (this.leafletInstance.getElement())
+                this.popup.open(this.target.display);
+        } else if (this.tooltip === "always") {
+            // there is no text any more, and `close` leaves these open
+            this.popup.leafletInstance?.remove();
+        } else {
+            this.popup.close();
+        }
     }
     get link() {
         return this._link;
@@ -613,7 +617,8 @@ export class Marker extends Layer<DivIconMarker> {
             const min = this.minZoom ?? this.map.zoom.min;
             const max = this.maxZoom ?? this.map.zoom.max;
             if (min <= zoom && zoom <= max) {
-                return this.map.displaying.get(this.type) ?? true;
+                // a hidden type is hidden with its whole group
+                return true;
             }
         }
         return false;

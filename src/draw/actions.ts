@@ -51,6 +51,7 @@ export class CancelControl extends FontAwesomeControl {
     //Stop and remove from map
     onClick(evt: MouseEvent) {
         evt.stopPropagation();
+        this.drawControl.controller.cancelShape();
         this.drawControl.parent.stopDrawingContext();
     }
 }

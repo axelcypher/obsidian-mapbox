@@ -48,15 +48,13 @@ export class GeoJSON extends Layer<L.GeoJSON> {
                 return marker.leafletInstance;
             },
             style: (feature) => {
-                if (!feature || !feature.properties) return {};
-
                 const {
                     stroke: color = this.options.color,
                     "stroke-opacity": opacity = MAP_OVERLAY_STROKE_OPACITY,
                     "stroke-width": weight = MAP_OVERLAY_STROKE_WIDTH,
                     fill: fillColor = null,
                     "fill-opacity": fillOpacity = 0.2
-                } = feature.properties;
+                } = feature?.properties ?? {};
                 return {
                     color,
                     opacity,
@@ -67,7 +65,8 @@ export class GeoJSON extends Layer<L.GeoJSON> {
             },
             onEachFeature: (feature, layer: L.GeoJSON) => {
                 /** Propogate click */
-                if (feature.geometry?.type == "Point") {
+                // a file may also be only a geometry
+                if ((feature.geometry ?? feature).type == "Point") {
                     return;
                 }
                 const geo = new GeoJSONFeature(this, feature, layer);
@@ -150,6 +149,17 @@ export class GeoJSON extends Layer<L.GeoJSON> {
     }
 }
 
+/** A description without a title is the title. */
+function getTexts(feature?: geojson.Feature<geojson.Geometry, any>): {
+    title: string;
+    description: string;
+} {
+    const { title, name, description } = feature?.properties ?? {};
+    return title ?? name
+        ? { title: title ?? name, description: description ?? null }
+        : { title: description ?? null, description: null };
+}
+
 class GeoJSONMarker {
     marker: Marker;
     leafletInstance: L.Marker;
@@ -166,13 +176,11 @@ class GeoJSONMarker {
         latlng: L.LatLng,
         options: { pane: string }
     ) {
-        const type = feature?.properties["marker-symbol"] ?? "default";
+        const type = feature?.properties?.["marker-symbol"] ?? "default";
         const icon =
             this.map.markerIcons.get(type) ??
             this.map.markerIcons.get("default");
-        this.title =
-            feature?.properties.title ?? feature?.properties.name ?? null;
-        this.description = feature?.properties.description ?? null;
+        Object.assign(this, getTexts(feature));
         if (this.title || this.parent.note) {
             this.iconDisplay = this.parent.buildTooltip(
                 this.title ?? this.parent.note,
@@ -237,9 +245,7 @@ class GeoJSONFeature {
         public feature: geojson.Feature<geojson.Geometry, any>,
         public leafletInstance: L.GeoJSON
     ) {
-        this.title =
-            feature.properties.title ?? feature.properties.name ?? null;
-        this.description = feature.properties.description ?? null;
+        Object.assign(this, getTexts(feature));
         if (this.title) {
             this.iconDisplay = this.parent.buildTooltip(this.title, {
                 icon: this.description != null

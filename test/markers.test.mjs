@@ -78,9 +78,7 @@ test("a note dropped on the map becomes a marker with a link to it", async () =>
     assert.deepEqual((await saved()).map((m) => m.link), ["Old town"]);
 });
 
-test("a dropped note is linked even when another one has the same name", {
-    todo: "BUG MB-46: the marker only gets the name of the note"
-}, async () => {
+test("a dropped note is linked even when another one has the same name", async () => {
     const { vault, map, saved } = await openMap([], { notes: { "A/Town.md": "Text", "B/Town.md": "Text" } });
     await drop(map, "B/Town");
     const [{ link }] = await saved();

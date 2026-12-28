@@ -125,6 +125,7 @@ export class DrawControl extends FontAwesomeControl {
         this.polygon.closeActions();
         this.rectangle.closeActions();
         this.polyline.closeActions();
+        this.polyline.arrow.setActive(false);
 
         this.color.closeActions();
         this.controller.isColoring = false;

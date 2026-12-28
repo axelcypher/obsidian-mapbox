@@ -30,6 +30,7 @@ import {
     DISTANCE_DECIMALS,
     formatLatLng,
     formatNumber,
+    decodeLink,
     getId,
     icon,
     layerTarget,
@@ -235,15 +236,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
                 (this.geojsonData.length || this.gpxData.length) &&
                 this.options.zoomFeatures
             ) {
-                this.log(`Zooming to features.`);
-                this.leafletInstance.fitBounds(this.featureLayer.getBounds());
-                const { lat, lng } = this.featureLayer.getBounds().getCenter();
-
-                this.log(`Features center: [${lat}, ${lng}]`);
-                this.setInitialCoords([lat, lng]);
-                this.zoom.default = this.leafletInstance.getBoundsZoom(
-                    this.featureLayer.getBounds()
-                );
+                this.zoomToFeatures();
             }
 
             if (this.renderOptions.zoomDistance) {
@@ -460,21 +453,22 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     updateMarker(marker: Marker) {
         const existing = this.markers.find((m) => m.id == marker.id);
 
-        this.displaying.delete(existing.type);
         this.displaying.set(marker.type, true);
 
-        existing.link = marker.link;
         existing.description = marker.description;
+        existing.link = marker.link;
         existing.icon = this.markerIcons.get(marker.type);
         existing.minZoom = marker.minZoom;
         existing.maxZoom = marker.maxZoom;
         existing.command = marker.command;
+        existing.tooltip = marker.tooltip;
 
         if (existing.shouldShow(this.leafletInstance.getZoom())) {
             existing.show();
         } else if (existing.shouldHide(this.leafletInstance.getZoom())) {
             existing.hide();
         }
+        existing.updatePopup();
     }
 
     /** Overlay Methods */
@@ -642,15 +636,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
 
         if (this.geojsonData.length || this.gpxData.length) {
             if (this.options.zoomFeatures) {
-                this.log(`Zooming to features.`);
-                this.leafletInstance.fitBounds(this.featureLayer.getBounds());
-                const { lat, lng } = this.featureLayer.getBounds().getCenter();
-
-                this.log(`Features center: [${lat}, ${lng}]`);
-                this.setInitialCoords([lat, lng]);
-                this.zoom.default = this.leafletInstance.getBoundsZoom(
-                    this.featureLayer.getBounds()
-                );
+                this.zoomToFeatures();
             }
         }
 
@@ -1241,6 +1227,18 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
     registerScope() {
         this.plugin.app.keymap.pushScope(this.escapeScope);
     }
+    /** Without a file, or with an empty one, there is nothing to zoom to. */
+    private zoomToFeatures() {
+        const bounds = this.featureLayer.getBounds();
+        if (!bounds.isValid()) return;
+        this.log(`Zooming to features.`);
+        this.leafletInstance.fitBounds(bounds);
+        const { lat, lng } = bounds.getCenter();
+
+        this.log(`Features center: [${lat}, ${lng}]`);
+        this.setInitialCoords([lat, lng]);
+        this.zoom.default = this.leafletInstance.getBoundsZoom(bounds);
+    }
     resetZoom() {
         if (!this.rendered) return;
         this.leafletInstance.invalidateSize();
@@ -1250,15 +1248,7 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
             this.setZoomByDistance(this.zoomDistance);
         }
         if (this.options.zoomFeatures) {
-            this.log(`Zooming to features.`);
-            this.leafletInstance.fitBounds(this.featureLayer.getBounds());
-            const { lat, lng } = this.featureLayer.getBounds().getCenter();
-
-            this.log(`Features center: [${lat}, ${lng}]`);
-            this.setInitialCoords([lat, lng]);
-            this.zoom.default = this.leafletInstance.getBoundsZoom(
-                this.featureLayer.getBounds()
-            );
+            this.zoomToFeatures();
         }
         if (this.options.zoomMarkers) {
             this.log(`Zooming to markers.`);
@@ -1645,7 +1635,7 @@ export class ImageMap extends BaseMap {
     }
     protected get layerIds() {
         return this.options.layers.map((image) =>
-            encodeURIComponent(decodeURIComponent(image))
+            encodeURIComponent(decodeLink(image))
         );
     }
 

@@ -31,6 +31,7 @@ import Loader from "../worker/loader";
 import { Length } from "convert/dist/types/units";
 import {
     addToCodeBlock,
+    decodeLink,
     getId,
     OVERLAY_TAG_REGEX,
     DEFAULT_BLOCK_PARAMETERS,
@@ -664,14 +665,16 @@ export class LeafletRenderer extends MarkdownRenderChild {
             ...(mapData.markers?.map((m) => {
                 const layer =
                     this.map.type == "image" &&
-                    decodeURIComponent(m.layer) === m.layer
+                    decodeLink(m.layer) === m.layer
                         ? encodeURIComponent(m.layer)
                         : m.layer;
                 return { ...m, mutable: true, layer };
             }) ?? [])
         );
 
-        this.map.addOverlay(...new Set(mapData?.overlays ?? []));
+        this.map.addOverlay(
+            ...(mapData.overlays?.map((o) => ({ ...o, mutable: true })) ?? [])
+        );
 
         this.map.addShapes(...(mapData.shapes ?? []));
     }

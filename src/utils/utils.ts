@@ -218,12 +218,18 @@ export function parseLink(link: string) {
     return link?.replace(/(\[|\])/g, "");
 }
 
+/** Decodes an address. The name of a file may have a percent sign that means nothing. */
+export function decodeLink(link: string) {
+    try {
+        return decodeURIComponent(link);
+    } catch (e) {
+        return link;
+    }
+}
+
 /** What the ID of a layer stands for: the address, or the image without its name in the list of layers. */
 export function layerTarget(id: string) {
-    try {
-        id = decodeURIComponent(id);
-    } catch (e) {}
-    return parseLink(id)?.split("|")[0];
+    return parseLink(decodeLink(id))?.split("|")[0];
 }
 
 /** The entries of a block, each read on its own: YAML allows no name twice and no colon in a text without quotes. */
