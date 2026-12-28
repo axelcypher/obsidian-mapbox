@@ -10,39 +10,20 @@ export default class Loader extends Events {
     }
     async loadImage(id: string, layers: string[]): Promise<void> {
         for (let image of layers) {
-            const { link, id: layerId, alias } = await this.getLink(image);
-
-            const { h, w } = await this.getImageDimensions(link);
-            const layer = {
-                data: link,
-                h,
-                w,
-                alias,
-                id: layerId
-            };
-            this.trigger(`${id}-layer-data-ready`, layer);
+            try {
+                const layer = await this.loadImageAsync(image);
+                this.trigger(`${id}-layer-data-ready`, layer);
+            } catch (e) {
+                // there is a hint already, the others are still loaded
+                console.error(e);
+            }
         }
     }
 
-    async loadImageAsync(
-        id: string,
-        layers: string[]
-    ): Promise<ImageLayerData> {
-        return new Promise(async (resolve, reject) => {
-            for (let image of layers) {
-                const { link, id: layerId, alias } = await this.getLink(image);
-
-                const { h, w } = await this.getImageDimensions(link);
-                const layer = {
-                    data: link,
-                    h,
-                    w,
-                    alias,
-                    id: layerId
-                };
-                resolve(layer);
-            }
-        });
+    async loadImageAsync(image: string): Promise<ImageLayerData> {
+        const { link, id, alias } = await this.getLink(image);
+        const { h, w } = await this.getImageDimensions(link);
+        return { data: link, h, w, alias, id };
     }
     unload() {}
     getImageDimensions(url: string): Promise<{ h: number; w: number }> {

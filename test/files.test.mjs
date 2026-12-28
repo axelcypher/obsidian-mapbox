@@ -175,9 +175,7 @@ test("a file that cannot be shown does not keep the others and further layers aw
     assert.ok(layerNames(map).includes("Paths"));
 });
 
-test("a damaged packed file does not keep the map away", {
-    todo: "BUG MB-27: the error while unpacking ends the drawing of the map"
-}, async () => {
+test("a damaged packed file does not keep the map away", async () => {
     const files = { "a.gpx.gz": Buffer.from("not packed"), "ride.gpx": track() };
     assert.deepEqual(lines(await openMap(files, "gpx:", "  - [[a.gpx.gz]]", "  - [[ride.gpx]]")), [3]);
 });

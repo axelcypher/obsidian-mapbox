@@ -107,9 +107,7 @@ test("radii in the note can have any unit of length", async () => {
     assert.deepEqual(map.overlays.map(({ data }) => data.color).sort(), ["#00FF00", "red", "red"]);
 });
 
-test("a circle without a unit is in meters, as the README says", {
-    todo: "BUG MB-27: a radius that is only a number is left out without a hint"
-}, async () => {
+test("a circle without a unit is in meters, as the README says", async () => {
     const { map } = await openMap({}, "overlay: [red, [1, 1], 500, Camp]");
     assert.deepEqual(radii(map), [500]);
 });

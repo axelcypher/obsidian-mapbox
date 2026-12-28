@@ -114,9 +114,7 @@ test("the markers of a map stay saved while its image is missing", async () => {
     assert.deepEqual((await vault.savedMap("one")).markers.map((m) => [m.id, m.loc, m.layer]), [["a", [10, 10], saved.layer]]);
 });
 
-test("a missing image does not hide the other images of the map", {
-    todo: "BUG MB-27: the others are only loaded after the first one"
-}, async () => {
+test("a missing image does not hide the other images of the map", async () => {
     const map = await openMap(["image:", "  - [[gone.png]]", "  - [[b.png]]", BOUNDS]);
     assert.deepEqual(pictures(map), ["app://local/b.png"]);
 });
@@ -190,9 +188,7 @@ test("without a place the image covers the first view of a real map", async () =
     assert.deepEqual(shownMarkers(map), [[10, 10]]);
 });
 
-test("a map is shown although an image laid over it is missing", {
-    todo: "BUG MB-27: the map waits for the image and never appears"
-}, async () => {
+test("a map is shown although an image laid over it is missing", async () => {
     const map = await openMap(["imageOverlay:", "  - [ [[gone.png]], [20, 30], [10, 40] ]"], [marker("a", [10, 10])]);
     assert.deepEqual(shownMarkers(map), [[10, 10]]);
 });

@@ -48,6 +48,9 @@ export default {
     "Could not parse map overlay length in %1. Please ensure it is in the format: <distance> <unit>":
         "Could not parse map overlay length in %1. Please ensure it is in the format: <distance> <unit>", //file name
     "%1 overlay": "%1 overlay", //file name
+    "The file %1 could not be read.": "The file %1 could not be read.", //file name
+    "The note %1 was not found.": "The note %1 was not found.", //file name
+    "The overlay %1 could not be read.": "The overlay %1 could not be read.", //overlay code block definition
     "Could not parse %1 in %2. Please ensure it is in the format: <distance> <unit>":
         "Could not parse %1 in %2. Please ensure it is in the format: <distance> <unit>", //overlayTag, file name
 

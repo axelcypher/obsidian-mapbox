@@ -269,6 +269,7 @@ declare abstract class BaseMap /* <
     handleMapContext(evt: L.LeafletMouseEvent, overlay?: Overlay): void;
     isLayerRendered(layer: string): boolean;
     findLayer(layer: string): string;
+    removeImmutable(...ids: string[]): void;
 
     loadFeatureData(data: {
         geojsonData: { data: geojson.GeoJsonObject; alias?: string }[];

@@ -7,6 +7,7 @@ import {
     markerType,
     note,
     obsidian,
+    setZoom,
     settle,
     shownCircles,
     shownMarkers,
@@ -156,7 +157,6 @@ test("a place that cannot be read is left out with a hint", async () => {
 
 // --- one bad property ---
 
-const NO_MAP = "BUG MB-27: the error is swallowed, and the whole map does not appear";
 for (const [name, block, notes = {}] of [
     ["a note in `markerFile` that does not exist", ["markerFile:", "  - [[Town]]", "  - [[Gone]]"], { "Town.md": at(51, 11) }],
     ["a `location` that is a single number", ["markerFile: [[Town]]"], { "Town.md": note("location: 51") }],
@@ -168,18 +168,23 @@ for (const [name, block, notes = {}] of [
     ["an unknown command", ["commandMarker: default,51,11,No such command"]],
     ["an unknown unit", ["overlay: [red, [51, 11], 5 leagues]"]]
 ]) {
-    test(`the map appears in spite of ${name}`, { todo: NO_MAP }, async () => {
+    test(`the map appears in spite of ${name}`, async () => {
         const { map } = await openMap(["marker: default,1,1", ...block], notes);
         assert.ok(latitudes({ map }).includes(1));
     });
 }
 
-test("`location` as text gives the right place or a hint", {
-    todo: 'BUG MB-29: of "16.08, -52.8" the first two characters are taken'
-}, async () => {
+test("`location` as text gives the right place or a hint", async () => {
     const { map } = await openMap("markerFile: [[Town]]", { "Town.md": note('location: "16.08, -52.8"') });
     if (map.markers.length) assert.deepEqual(shownMarkers(map), [[16.08, -52.8]]);
     else assert.match(obsidian.notices.join("\n"), /Could not parse location in Town/);
+});
+
+test("a location with a height is still read, one with decimal commas is not guessed", async () => {
+    const notes = { "Places/A.md": note("location: [51, 11, 300]"), "Places/B.md": note('location: "51,5, 11,5"') };
+    const { map } = await openMap("markerFolder: Places", notes);
+    assert.deepEqual(shownMarkers(map), [[51, 11]]);
+    assert.match(obsidian.notices.join("\n"), /Could not parse location in B/);
 });
 
 // --- changes while the map is open ---
@@ -239,22 +244,21 @@ test("a single marker in `mapmarkers` follows its note", async () => {
     assert.deepEqual(details(opened).map((m) => [m.type, m.link, m.description]), [["city", "Town", "Old market"]]);
 });
 
-const WATCHER = "BUG MB-30: a change of a note with several places leaves old markers behind or loses new ones";
 const two = (...places) => note("mapmarkers:", ...places.map((lat) => `  - [city, [${lat}, 0]]`));
-test("the markers in `mapmarkers` follow their note", { todo: WATCHER }, async () => {
+test("the markers in `mapmarkers` follow their note", async () => {
     const opened = await openMap("markerFile: [[Town]]", { "Town.md": two(1, 2) });
     await opened.vault.write("Town.md", two(3, 4));
     assert.deepEqual(latitudes(opened), [3, 4]);
 });
 
-test("the markers in `mapmarkers` of a deleted note disappear", { todo: WATCHER }, async () => {
+test("the markers in `mapmarkers` of a deleted note disappear", async () => {
     const opened = await openMap("markerFile: [[Town]]", { "Town.md": two(1, 2) });
     await opened.vault.app.vault.delete(opened.vault.file("Town.md"));
     await settle();
     assert.deepEqual(latitudes(opened), []);
 });
 
-test("a location that is added to a note or taken away appears and disappears", { todo: WATCHER }, async () => {
+test("a location that is added to a note or taken away appears and disappears", async () => {
     const places = (...list) => note("location:", ...list.map((lat) => `  - [${lat}, 0]`));
     const opened = await openMap("markerFile: [[Town]]", { "Town.md": places(1, 2) });
     await opened.vault.write("Town.md", places(1, 2, 3));
@@ -263,9 +267,28 @@ test("a location that is added to a note or taken away appears and disappears", 
     assert.deepEqual(latitudes(opened), [1]);
 });
 
-test("a single `mapoverlay` stays when its note changes", { todo: WATCHER }, async () => {
+test("a single `mapoverlay` stays when its note changes", async () => {
     const wood = (lat) => note(`mapoverlay: [red, [${lat}, 11], 5 km]`);
     const { vault, map } = await openMap("markerFile: [[Wood]]", { "Wood.md": wood(51) });
     await vault.write("Wood.md", wood(52));
     assert.deepEqual(shownCircles(map), [[52, 11, 5000]]);
+});
+
+test("markers and circles go away with the properties of the note, and stay away", async () => {
+    const { vault, map } = await openMap(["markerFile: [[Town]]", "defaultZoom: 5"], {
+        "Town.md": at(51, 11, "mapzoom: [4, 8]", "mapmarkers:", "  - [city, [52, 12], Market, 4, 8]", "mapoverlay: [red, [53, 13], 5 km]")
+    });
+    assert.deepEqual([shownMarkers(map), shownCircles(map)], [[[51, 11], [52, 12]], [[53, 13, 5000]]]);
+    await vault.write("Town.md", "Text only\n");
+    for (const zoom of [3, 5]) await setZoom(map, zoom);
+    assert.deepEqual([shownMarkers(map), shownCircles(map)], [[], []]);
+    await vault.write("Town.md", at(54, 14));
+    assert.deepEqual(shownMarkers(map), [[54, 14]]);
+});
+
+test("all markers of a note still open it after it was renamed", async () => {
+    const { vault, map } = await openMap("markerFile: [[Town]]", { "Town.md": two(1, 2) });
+    await vault.app.vault.rename(vault.file("Town.md"), "City.md");
+    await settle();
+    assert.deepEqual(map.markers.map((m) => m.link), ["City", "City"]);
 });

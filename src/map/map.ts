@@ -1215,10 +1215,28 @@ export abstract class BaseMap extends Events implements BaseMapDefinition {
         if (!marker) return;
 
         marker.remove();
+        marker.removed = true;
         this.markers = this.markers.filter(({ id }) => id != marker.id);
 
         this.trigger("markers-updated");
         this.trigger("should-save");
+    }
+    /** Takes the markers and circles with these IDs from the map. They are in a note, so nothing has to be saved. */
+    removeImmutable(...ids: string[]) {
+        const stays = ({ id, mutable }: Marker | Overlay) =>
+            mutable || !ids.includes(id);
+        this.markers
+            .filter((marker) => !stays(marker))
+            .forEach((marker) => {
+                marker.remove();
+                marker.removed = true;
+            });
+        this.overlays
+            .filter((overlay) => !stays(overlay))
+            .forEach((overlay) => overlay.remove());
+        this.markers = this.markers.filter(stays);
+        this.overlays = this.overlays.filter(stays);
+        this.trigger("markers-updated");
     }
     registerScope() {
         this.plugin.app.keymap.pushScope(this.escapeScope);

@@ -587,8 +587,11 @@ export class Marker extends Layer<DivIconMarker> {
         this.leafletInstance.setLatLng(latlng);
     }
 
+    /** It is no longer on the map, but still hears about its zoom and layers. */
+    removed = false;
     show() {
         if (
+            !this.removed &&
             this.shouldShow(this.map.getZoom()) &&
             this.group &&
             !this.displayed
